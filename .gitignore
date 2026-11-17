@@ -8,3 +8,13 @@ __pycache__/
 /out/
 *.parquet
 !tests/**/*.parquet
+
+# Secrets and credentials never belong in git (D-033, public repo).
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
