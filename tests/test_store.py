@@ -115,9 +115,19 @@ def test_read_only_data_dir_still_loads(tmp_path) -> None:
         ("did.ALTIMETER_OK", False),
         ("derived.altitude_change", False),
         ("derived.road_grade", False),
+        # audit B-7: vertical or ECEF tokens anywhere, as vehicle-server refuses them
+        ("altitude_m", True),
+        ("gps_alt_m", True),
+        ("height_msl", True),
+        ("gps_altitude_m", True),
+        ("gps_ecef_x", True),
+        ("gps_hMSL", True),
+        ("gps_height_mm", True),
+        ("altitudeMeters", True),
+        ("sensor.throttle_pos_pct", False),
     ],
 )
-def test_position_rule_matches_the_mcp_cases(name: str, expected: bool) -> None:
+def test_position_rule_matches_the_server_cases(name: str, expected: bool) -> None:
     assert is_position_name(name) is expected
 
 
