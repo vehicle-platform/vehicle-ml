@@ -20,7 +20,9 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mypy>=2.4.1",
     "pytest>=8.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.6",
 ]
 
@@ -30,7 +32,57 @@ target-version = "py311"
 extend-exclude = ["external"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-branches = 15
+max-statements = 60
+max-args = 10
+
+# TODO(PY-4): split evaluate.py, then drop these ignores (ratchet, do not add entries).
+[tool.ruff.lint.per-file-ignores]
+"src/vehicle_ml/evaluate.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"src/vehicle_ml/physics/config.py" = ["C901"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
+
+# Baseline (PY-1): modules with pre-existing strict errors; new modules are strict.
+# TODO(PY-1): shrink to zero, do not add entries.
+[[tool.mypy.overrides]]
+module = [
+    "vehicle_ml.baseline",
+    "vehicle_ml.cli",
+    "vehicle_ml.data.naming",
+    "vehicle_ml.data.store",
+    "vehicle_ml.dataset",
+    "vehicle_ml.defs",
+    "vehicle_ml.evaluate",
+    "vehicle_ml.features",
+    "vehicle_ml.hybrid",
+    "vehicle_ml.normalize",
+    "vehicle_ml.operating_point",
+    "vehicle_ml.physics.charging",
+    "vehicle_ml.split",
+    "vehicle_ml.windows",
+]
+ignore_errors = true
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 88
+# Ratchet floor: measured branch coverage (88.30%) rounded down; raise when main is >= 3 points above.
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
