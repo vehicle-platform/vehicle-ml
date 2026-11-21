@@ -16,6 +16,7 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFS_ROOT = _REPO_ROOT / "external" / "vehicle-defs"
 _DEFS_PYTHON = _DEFS_ROOT / "gen" / "python"
+DEFS_ROOT = _DEFS_ROOT
 _FALLBACK_VERSION_FILE = Path(__file__).resolve().parent / "defs_pin.txt"
 
 if _DEFS_PYTHON.is_dir() and str(_DEFS_PYTHON) not in sys.path:
@@ -25,6 +26,7 @@ try:
     import vehicle_defs  # noqa: E402
     from vehicle_defs import (  # noqa: E402
         ble,
+        position,
         vehicle_cl250,
         vehicle_constants,
         vehicle_derived,
@@ -61,6 +63,7 @@ def defs_version() -> str:
 
 __all__ = [
     "ble",
+    "position",
     "vehicle_defs",
     "vehicle_cl250",
     "vehicle_constants",

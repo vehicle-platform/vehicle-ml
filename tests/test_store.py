@@ -136,3 +136,19 @@ def test_drop_position_columns_keeps_the_rest() -> None:
         "engine_speed_rpm",
         "gx_dps",
     ]
+
+
+@pytest.mark.position_vectors
+def test_defs_position_vectors() -> None:
+    """The defs golden vectors (privacy/position_vectors.json) pass through our import."""
+    import json
+
+    from vehicle_ml.defs import DEFS_ROOT, position
+
+    assert drop_position_columns is position.drop_position_columns
+    vectors = json.loads((DEFS_ROOT / "privacy" / "position_vectors.json").read_text())
+    assert vectors["is_position_key"] and vectors["drop_position_columns"]
+    for case in vectors["is_position_key"]:
+        assert is_position_name(case["name"]) is case["expected"], case["name"]
+    for case in vectors["drop_position_columns"]:
+        assert drop_position_columns(case["columns"]) == case["expected"]
