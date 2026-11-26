@@ -267,6 +267,76 @@ ride data and the HIL bench, and it does not change any safety threshold.
   the warm-only fit has never seen. This is reported, not tuned away; no generalisation
   claim follows from it (methodology rule 4).
 
+## Ride LLM base-model bake-off (D-132 stage 0)
+
+`src/vehicle_ml/ride_llm/bakeoff/` compares local GGUF base models on the `vehicle-server chat-eval`
+question sets (EN and TR) and, when present on disk, the run-1 held-out set
+(`src/vehicle_ml/ride_llm/eval/heldout/`). It starts only `llama-server` (`-c 4096 -np 1`),
+never modifies `vehicle-server`, and writes one Markdown + JSON comparison table under
+the git-ignored `src/vehicle_ml/ride_llm/bakeoff/out/` directory (override with `--out`).
+
+### Official candidate registry (`models.json`)
+
+Every entry points only to an official `Qwen/*-GGUF` Hugging Face repository (all
+**Apache-2.0**) and includes its LFS SHA-256 digest:
+
+| Registry id (alias) | Official repo | Quant | File | Licence |
+|---|---|---|---|---|
+| `qwen2.5-1.5b-instruct-q4_k_m` (`qwen2.5-1.5b`) | `Qwen/Qwen2.5-1.5B-Instruct-GGUF` | `Q4_K_M` | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | Apache-2.0 |
+| `qwen3-1.7b-q8_0` (`qwen3-1.7b`) | `Qwen/Qwen3-1.7B-GGUF` | `Q8_0` | `Qwen3-1.7B-Q8_0.gguf` | Apache-2.0 |
+| `qwen3-4b-q4_k_m` (`qwen3-4b`) | `Qwen/Qwen3-4B-GGUF` | `Q4_K_M` | `Qwen3-4B-Q4_K_M.gguf` | Apache-2.0 |
+
+Note: `Qwen/Qwen3-1.7B-GGUF` publishes only `Qwen3-1.7B-Q8_0.gguf` (no official
+`Q4_K_M` file exists in that repository), so `qwen3-1.7b` runs at a higher quantization
+than the other two models; its results are **not like-for-like** with them (see the Quant
+column of the comparison table).
+
+Qwen3 is a thinking model. Its registry entries carry `server_args`
+(`--jinja --chat-template-kwargs {"enable_thinking":false} --reasoning-budget 0`) that
+disable thinking so the answer, not a reasoning trace, is scored and latency is comparable.
+Add or change per-model flags in `models.json`. Never commit `.gguf` weights; keep them in
+`../local/models/` outside git.
+
+```sh
+# 1. List official URLs and expected SHA-256 digests
+uv run python -m vehicle_ml.ride_llm.bakeoff list-models
+
+# 2. Download weights into ../local/models/ (outside git), then verify SHA-256
+uv run python -m vehicle_ml.ride_llm.bakeoff verify --models all --models-dir ../local/models
+```
+
+### Two-terminal procedure
+
+Because `vehicle-server` reads `VEHICLE_LLM_URL` at startup, run the server in terminal 1
+pointed at a fixed local port (for example `8081`) and let the bake-off harness swap
+`llama-server` on that port for each candidate model in terminal 2:
+
+**Terminal 1 (vehicle-server):**
+```sh
+cd ../vehicle-server
+VEHICLE_LLM_URL=http://127.0.0.1:8081/v1 uv run vehicle-server serve --host 127.0.0.1 --port 8000
+```
+
+**Terminal 2 (vehicle-ml):**
+```sh
+cd vehicle-ml
+LLAMA_SERVER_BIN=../local/llama/build/bin/llama-server \
+  uv run python -m vehicle_ml.ride_llm.bakeoff run \
+  --models qwen2.5-1.5b qwen3-1.7b qwen3-4b \
+  --locales en tr \
+  --models-dir ../local/models \
+  --base-url http://127.0.0.1:8000 \
+  --token-file ../local/secrets/mac-local-demo-session.txt \
+  --port 8081
+```
+
+If `--port` is omitted (or `0`), the harness picks an ephemeral free port per model and
+prints the `http://127.0.0.1:<port>/v1` URL as soon as `llama-server` reports healthy.
+Results are written to `comparison.md` and `comparison.json` in the `--out` directory
+(default `src/vehicle_ml/ride_llm/bakeoff/out/`, git-ignored), next to a per-model
+`llama-server.log` (stderr) and the raw eval JSON. The comparison records the effective
+`llama-server` flags of every model.
+
 ## Build
 
 ```sh
