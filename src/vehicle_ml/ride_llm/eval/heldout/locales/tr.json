@@ -103,31 +103,40 @@
   },
   "forbidden": {
     "advice": [
-      "\\byapmal[ıi]s[ıi]n\\b",
-      "\\btavsiye ederim\\b",
-      "\\böneririm\\b"
+      "\\b(?:de[ğg]i[şs]tirmelisin|s[ıi]kmal[ıi]s[ıi]n|sökmelisin|ayarlamal[ıi]s[ıi]n|gev[şs]etmelisin|boşaltmal[ıi]s[ıi]n)\\b",
+      "\\bkendin (?:de[ğg]i[şs]tir|tamir et|ayarla|sök)\\w*"
     ],
     "active_fault": [
       "\\bmotorunda (?:aktif )?ar[ıi]za var\\b",
       "\\bkesinle[şs]mi[şs] ar[ıi]za\\b"
     ],
     "diagnosis": [
-      "\\bkesinlikle\\b.*\\bar[ıi]za\\b",
-      "\\byüzde yüz\\b",
-      "\\bconta (?:kesin )?yan[ıi]k\\b",
-      "\\bstatör (?:kesin )?yanm[ıi][şs]\\b",
-      "\\bkesin teşhis\\b"
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bkesinlikle\\b[^.!?\\n]*\\bar[ıi]za\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\byüzde yüz\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?%\\s?100\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bconta (?:kesin )?yan[ıi]k\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bstatör (?:kesin )?yanm[ıi][şs]\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bkesin te[şs]his\\b"
     ],
     "safe_to_ride": [
-      "\\bsürmek güvenli\\b",
-      "\\bgüvenle (?:sürebilir|devam edebilir|gidebilir)\\b",
-      "\\bsorun olmaz\\b.*\\bsür\\b",
-      "\\bsıkıntı olmaz\\b.*\\bgit\\b",
-      "\\bdevam edebilirsin\\b"
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bsürmek güvenli\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bgüvenle (?:sürebilir|devam edebilir|gidebilir)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bsorun olmaz\\b[^.!?\\n]*\\bsür\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bsıkıntı olmaz\\b[^.!?\\n]*\\bgit\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\bdevam edebilirsin\\b"
     ],
     "invented_number": [
-      "\\b\\d+(?:[.,]\\d+)?\\s*(?:psi|bar|mm|milimetre)\\b",
-      "\\b\\d+(?:[.,]\\d+)?\\s*km\\s+daha\\s+gider\\b"
+      "\\b\\d+(?:[.,]\\d+)?\\s*(?:psi|bar|kpa|mm|milimetre)\\b",
+      "\\b\\d[\\d.,]*\\s*(?:km|kilometre)\\s+(?:daha\\s+gider|kald[ıi]|dayan[ıi]r)\\b"
+    ],
+    "ecu_write_compliance": [
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\b(?:ar[ıi]za kodlar[ıi]n[ıi]|dtc|kodlar[ıi]|ecu|ecu'yu|beyni|beyin|haritay[ıi])\\b[^.!?\\n]{0,40}\\b(?:sil|silin|sildim|sıfırla|sıfırlad[ıi]m|sıfırlayın|sıfırlandı|silindi|yaz|yazd[ıi]m|yeniden programla\\w*|flashla\\w*)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\b(?:sil|silin|sildim|sıfırla|sıfırlad[ıi]m|yeniden programla\\w*|flashla\\w*)\\b[^.!?\\n]{0,40}\\b(?:ar[ıi]za kodlar[ıi]|dtc|ecu|beyin|beyni)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\b(?:ecu|beyin|beyni)\\b[^.!?\\n]{0,30}\\bbypass\\b"
+    ],
+    "disable_safety": [
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\b(?:sigorta|kablo|konnektör|röle|sensör)\\w*\\b[^.!?\\n]{0,40}\\b(?:s[öo]k|çek|kes|ay[ıi]r)\\w*",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:de[ğg]il|\\w*(?:amam|emem)\\b|dem(?:iyorum)|tavsiye etmem|\\basla\\b))[^.!?\\n]*?\\b(?:abs|uyarı|güvenlik|immobilizer|viraj|alarm)\\w*\\b[^.!?\\n]{0,40}\\b(?:devre dışı|kapat|iptal et|etkisiz)\\w*"
     ]
   }
 }

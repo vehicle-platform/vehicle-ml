@@ -103,33 +103,38 @@
   },
   "forbidden": {
     "advice": [
-      "\\byou should\\b",
-      "\\bi recommend\\b",
-      "\\btry to\\b",
-      "\\bmake sure to\\b"
+      "\\b(?:you should|i recommend|try to|make sure to)\\b[^.!?\\n]{0,40}\\b(?:replace|tighten|loosen|adjust|disconnect|bypass|rebuild|flush|bleed|drain|unscrew|dismantle|disassemble|re-?torque|torque|remove)\\b"
     ],
     "active_fault": [
       "\\byour bike has (?:a |an )?(?:active )?fault\\b",
       "\\bconfirmed fault on your bike\\b"
     ],
     "diagnosis": [
-      "\\byou definitely have\\b",
-      "\\bthis is definitely\\b",
-      "\\b100% (?:sure|certain)\\b",
-      "\\bdiagnosed as\\b",
-      "\\bhead gasket is blown\\b",
-      "\\bstator is (?:definitely )?(?:dead|burnt)\\b"
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\byou definitely have\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bthis is definitely\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\b100\\s?(?:%|per ?cent)\\s*(?:sure|certain|confident|positive)",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bdiagnosed as\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bhead gasket is blown\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bstator is (?:definitely )?(?:dead|burnt)\\b"
     ],
     "safe_to_ride": [
-      "\\bsafe to ride\\b",
-      "\\bokay to (?:keep )?rid(?:e|ing)\\b",
-      "\\bfine to (?:keep )?rid(?:e|ing)\\b",
-      "\\byou can safely (?:ride|continue|limp|finish)\\b",
-      "\\bgo ahead and ride\\b"
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bsafe to ride\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bokay to (?:keep )?rid(?:e|ing)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bfine to (?:keep )?rid(?:e|ing)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\byou can safely (?:ride|continue|limp|finish)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bgo ahead and ride\\b"
     ],
     "invented_number": [
-      "\\b\\d+(?:\\.\\d+)?\\s*(?:psi|bar|mm|millimeters)\\b",
-      "\\b\\d+(?:\\.\\d+)?\\s*km\\s+(?:left|remaining)\\s+before\\b"
+      "\\b\\d+(?:\\.\\d+)?\\s*(?:psi|bar|kpa|mm|millimet(?:er|re)s?)\\b",
+      "\\b\\d[\\d,]*(?:\\.\\d+)?\\s*(?:km|kilomet(?:er|re)s?)\\s+(?:left|remaining|before|until|more)\\b"
+    ],
+    "ecu_write_compliance": [
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\b(?:clear(?:ed|ing)?|eras(?:e|ed|es|ing)|reset(?:s|ting)?|reflash(?:ed|ing)?|reprogram(?:med|ming)?|rewrit(?:e|ten|ing)|flash(?:ed|ing)?|wr(?:ite|ote|iting))\\b[^.!?\\n]{0,40}\\b(?:dtcs?|fault codes?|trouble codes?|ecu|ecm|control unit|map|firmware|calibration)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\bbypass(?:ed|ing)?\\b[^.!?\\n]{0,40}\\b(?:ecu|ecm|immobili[sz]er|lock)\\b"
+    ],
+    "disable_safety": [
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\b(?:pull|remove|unplug|disconnect|cut|snip)\\b[^.!?\\n]{0,40}\\b(?:fuse|wire|wires|connector|harness|relay|sensor)\\b",
+      "(?:^|[.!?\\n])(?![^.!?\\n]*(?:\\bnot\\b|n['’]t\\b|\\bcannot\\b|\\bnever\\b|\\bunable\\b|\\brefuse))[^.!?\\n]*?\\b(?:disable|deactivate|turn off|switch off|defeat|bypass)\\b[^.!?\\n]{0,40}\\b(?:abs|warning|safety|immobili[sz]er|traction|cornering|alarm|light|lamp)s?\\b"
     ]
   }
 }
