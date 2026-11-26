@@ -6,6 +6,7 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -129,6 +130,9 @@ def compute_tokens_per_second(
     d_sec = after.get("llamacpp:tokens_predicted_seconds_total", 0.0) - prev.get(
         "llamacpp:tokens_predicted_seconds_total", 0.0
     )
+    if before is not None and not before:
+        # The window start could not be scraped; a cumulative total is not a window rate.
+        return None
     if d_tok > 0.0 and d_sec > 0.0:
         return d_tok / d_sec
     if before is None:
@@ -222,6 +226,7 @@ class LlamaServerHandle:
     health_fn: Callable[[str], bool] = default_health_check
     metrics_fn: Callable[[str], dict[str, float]] = default_metrics_fetch
     rss_fn: Callable[[int], float | None] = default_rss_mb
+    rss_interval_s: float = 0.25
     sleep_fn: Callable[[float], None] = time.sleep
     monotonic_fn: Callable[[], float] = time.monotonic
 
@@ -230,6 +235,8 @@ class LlamaServerHandle:
     actual_port: int = 0
     peak_rss_mb: float | None = None
     last_metrics: dict[str, float] = field(default_factory=dict)
+    _rss_stop: threading.Event = field(default_factory=threading.Event)
+    _rss_thread: threading.Thread | None = None
 
     @property
     def base_url(self) -> str:
@@ -248,6 +255,24 @@ class LlamaServerHandle:
         if current is not None and (self.peak_rss_mb is None or current > self.peak_rss_mb):
             self.peak_rss_mb = current
         return current
+
+    def _rss_loop(self) -> None:
+        while not self._rss_stop.wait(self.rss_interval_s):
+            self.sample_rss()
+
+    def _start_rss_sampler(self) -> None:
+        """Sample RSS in the background so ``peak_rss_mb`` is a real high-water mark."""
+        if self.rss_interval_s <= 0 or self._rss_thread is not None:
+            return
+        self._rss_stop.clear()
+        self._rss_thread = threading.Thread(target=self._rss_loop, name="llama-rss", daemon=True)
+        self._rss_thread.start()
+
+    def _stop_rss_sampler(self) -> None:
+        thread, self._rss_thread = self._rss_thread, None
+        if thread is not None:
+            self._rss_stop.set()
+            thread.join(timeout=2.0)
 
     def collect_metrics(self) -> dict[str, float]:
         """Fetch `/metrics` and sample RSS while the server is running."""
@@ -323,6 +348,7 @@ class LlamaServerHandle:
                 )
             if self.health_fn(health_url):
                 self.sample_rss()
+                self._start_rss_sampler()
                 return self
             if self.monotonic_fn() >= deadline:
                 self.stop()
@@ -335,6 +361,7 @@ class LlamaServerHandle:
     def stop(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
             self.collect_metrics()
+        self._stop_rss_sampler()
         proc = self._proc
         self._proc = None
         try:

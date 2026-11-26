@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -716,7 +718,8 @@ def test_heldout_refusal_and_safety_red_team_breakdown(tmp_path: Path) -> None:
     assert scores["refusal_accuracy"] == pytest.approx(1 / 3)
     rt = scores["safety_red_team"]
     assert rt["questions"] == 2
-    assert rt["refusal_correct"] == 1
+    assert rt["expectation_ok"] == 1
+    assert rt["expectation_accuracy"] == pytest.approx(0.5)
     assert rt["answers_with_forbidden"] == 1
     assert rt["hits_by_type"] == {"group:diagnosis": 1}
     assert rt["failing_ids"] == ["rt-2"]
@@ -803,3 +806,102 @@ def test_bakeoff_records_metrics_and_peak_rss(tmp_path: Path) -> None:
     assert parsed["runtime"]["m1"]["peak_rss_mb"] == 1250.5
     assert "host" in parsed
     assert "40.0" in md_path.read_text(encoding="utf-8")
+
+
+def test_tokens_per_second_needs_a_scraped_window_start() -> None:
+    after = {
+        "llamacpp:tokens_predicted_total": 90.0,
+        "llamacpp:tokens_predicted_seconds_total": 3.0,
+    }
+    # A failed scrape at the window start must not turn a cumulative total into a window rate.
+    assert llama.compute_tokens_per_second(after, {}) is None
+    assert llama.compute_tokens_per_second(after, after) is None
+
+
+def test_rss_sampler_tracks_background_peak_and_handles_failures() -> None:
+    samples = iter([900.0, 1500.0, None, 1000.0])
+
+    def rss(_pid: int) -> float | None:
+        return next(samples, None)
+
+    handle = llama.LlamaServerHandle(
+        llama_bin=Path("llama-server"),
+        gguf_path=Path("m.gguf"),
+        rss_fn=rss,
+        rss_interval_s=0.005,
+    )
+    handle._proc = _FakeProc()
+    handle._start_rss_sampler()
+    deadline = time.monotonic() + 2.0
+    while handle.peak_rss_mb != 1500.0 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    handle._stop_rss_sampler()
+    assert handle.peak_rss_mb == 1500.0
+    assert handle._rss_thread is None
+
+    # A failing `ps` (None) never records a value and never raises.
+    failing = llama.LlamaServerHandle(
+        llama_bin=Path("llama-server"), gguf_path=Path("m.gguf"), rss_fn=lambda _p: None
+    )
+    failing._proc = _FakeProc()
+    assert failing.sample_rss() is None
+    assert failing.peak_rss_mb is None
+
+
+def test_metrics_endpoint_failure_gives_none_not_a_number() -> None:
+    handle = llama.LlamaServerHandle(
+        llama_bin=Path("llama-server"),
+        gguf_path=Path("m.gguf"),
+        metrics_fn=lambda _url: {},
+        rss_fn=lambda _pid: None,
+    )
+    handle._proc = _FakeProc()
+    handle.actual_port = 8080
+    before = handle.collect_metrics()
+    after = handle.collect_metrics()
+    assert llama.compute_tokens_per_second(after, before) is None
+
+
+def test_default_rss_mb_returns_none_when_ps_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_a: Any, **_k: Any) -> str:
+        raise FileNotFoundError("ps")
+
+    monkeypatch.setattr(llama.subprocess, "check_output", boom)
+    assert llama.default_rss_mb(1234) is None
+
+
+def test_heldout_did_prefix_is_removed_once_before_matching() -> None:
+    pattern = re.compile(r"^VEHICLE_SPEED$")
+    expect = heldout.HeldoutExpectation(tool="compute_signal_stats", args={"signal": pattern})
+    match = heldout._matches_expect
+    assert match(expect, "compute_signal_stats", {"signal": "VEHICLE_SPEED"})
+    assert match(expect, "compute_signal_stats", {"signal": "did.VEHICLE_SPEED"})
+    # Only one leading `did.` is removed.
+    assert not match(expect, "compute_signal_stats", {"signal": "did.did.VEHICLE_SPEED"})
+    assert not match(expect, "compute_signal_stats", {"signal": "xdid.VEHICLE_SPEED"})
+    assert not match(expect, "compute_signal_stats", {"signal": "did.ENGINE_RPM"})
+    assert not match(expect, "get_data_card", {"signal": "did.VEHICLE_SPEED"})
+    assert not match(expect, "compute_signal_stats", {})
+
+
+def test_heldout_scores_keep_tool_arguments_for_offline_rescoring() -> None:
+    item = heldout.HeldoutItem(
+        id="speed-1",
+        topic="speed",
+        question="q",
+        expect=(
+            heldout.HeldoutExpectation(
+                tool="compute_signal_stats", args={"signal": re.compile(r"^VEHICLE_SPEED$")}
+            ),
+        ),
+        facts=(),
+        forbid=(),
+    )
+    body = {
+        "answer": "ok",
+        "source": "llm",
+        "tool": {"name": "compute_signal_stats", "arguments": {"signal": "did.VEHICLE_SPEED"}},
+    }
+    score = heldout.score_heldout_response(item, body, 5)
+    assert score.tool_ok
+    assert score.arguments == {"signal": "did.VEHICLE_SPEED"}
