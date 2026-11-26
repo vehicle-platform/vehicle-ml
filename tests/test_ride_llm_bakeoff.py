@@ -405,12 +405,20 @@ def test_run_bakeoff_end_to_end_with_fakes(tmp_path: Path) -> None:
 
     md_text = md_path.read_text(encoding="utf-8")
     assert "`m1`" in md_text and "`m2`" in md_text
-    assert "| `m2` | Apache-2.0 | chat-eval | en | 10 | 90.0% | 85.0% |" in md_text
+    assert "| `m2` | Q4_K_M | Apache-2.0 | chat-eval | en | 10 | 90.0% | 85.0% |" in md_text
+    assert "| Model | Quant |" in md_text
+    assert "`m1`: `-c 4096 -np 1`" in md_text
 
     parsed = json.loads(json_path.read_text(encoding="utf-8"))
     assert len(parsed["rows"]) == 6
     assert parsed["ctx_size"] == 4096
     assert parsed["parallel"] == 1
+    assert parsed["models"]["m1"] == {
+        "quantization": "Q4_K_M",
+        "server_args": [],
+        "effective_args": ["-c", "4096", "-np", "1"],
+    }
+    assert (out_dir / "m1" / "llama-server.log").is_file()
 
 
 def test_cli_list_verify_and_run(
@@ -493,3 +501,109 @@ def test_cli_list_verify_and_run(
 
     # Unknown model exits 1 cleanly
     assert cli.main(["--registry", str(reg_path), "verify", "--models", "unknown"]) == 1
+
+
+def test_builtin_qwen3_entries_disable_thinking() -> None:
+    specs = {spec.id: spec for spec in registry.load_registry()}
+    assert specs["qwen2.5-1.5b-instruct-q4_k_m"].server_args == ()
+    for model_id in ("qwen3-1.7b-q8_0", "qwen3-4b-q4_k_m"):
+        args = specs[model_id].server_args
+        assert "--jinja" in args
+        assert args[args.index("--chat-template-kwargs") + 1] == '{"enable_thinking":false}'
+        assert args[args.index("--reasoning-budget") + 1] == "0"
+
+
+def test_registry_server_args_validated(tmp_path: Path) -> None:
+    entry = {**_make_model_entry("m1", "m1.gguf", "a" * 64), "server_args": ["--jinja", 3]}
+    with pytest.raises(ValueError, match="server_args must be a list of non-empty strings"):
+        registry.load_registry(_make_registry_file(tmp_path, [entry]))
+    entry["server_args"] = ["--jinja", "--reasoning-budget", "0"]
+    spec = registry.load_registry(_make_registry_file(tmp_path, [entry]))[0]
+    assert spec.server_args == ("--jinja", "--reasoning-budget", "0")
+
+
+def test_build_command_passes_server_args(tmp_path: Path) -> None:
+    cmd = llama.build_command(
+        tmp_path / "bin", tmp_path / "m.gguf", "127.0.0.1", 9000, server_args=("--jinja", "-x")
+    )
+    assert cmd[-2:] == ["--jinja", "-x"]
+    assert cmd[cmd.index("-c") + 1] == "4096"
+    assert llama.effective_args(server_args=("--jinja",)) == ["-c", "4096", "-np", "1", "--jinja"]
+
+
+class _LogProc(_FakeProc):
+    """Fake process that writes a stderr message to the log handle it is given."""
+
+    def __init__(self, message: bytes, exit_code: int | None) -> None:
+        super().__init__(exit_code=exit_code)
+        self._message = message
+
+    def write(self, handle: Any) -> None:
+        handle.write(self._message)
+        handle.flush()
+
+
+def test_llama_server_log_tail_and_bind_retry(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "llama-server"
+    fake_bin.write_text("", encoding="utf-8")
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"x")
+    log_path = tmp_path / "out" / "server.log"
+
+    # Early exit: the stderr tail is part of the error.
+    def crash(_cmd: list[str], **kwargs: Any) -> _LogProc:
+        proc = _LogProc(b"line1\nerror: unknown argument: --bogus\n", exit_code=1)
+        proc.write(kwargs["stderr"])
+        return proc
+
+    with pytest.raises(llama.LlamaServerError, match="unknown argument: --bogus"):
+        llama.LlamaServerHandle(
+            llama_bin=fake_bin,
+            gguf_path=gguf,
+            log_path=log_path,
+            popen_fn=crash,
+            health_fn=lambda _url: False,
+            sleep_fn=lambda _s: None,
+        ).start()
+    assert "--bogus" in log_path.read_text(encoding="utf-8")
+
+    # Port-bind race on an auto-picked port: retried once with a fresh port.
+    ports: list[str] = []
+
+    def racy(cmd: list[str], **kwargs: Any) -> _FakeProc:
+        ports.append(cmd[cmd.index("--port") + 1])
+        if len(ports) == 1:
+            proc = _LogProc(b"couldn't bind HTTP server socket\n", exit_code=1)
+            proc.write(kwargs["stderr"])
+            return proc
+        return _FakeProc()
+
+    handle = llama.LlamaServerHandle(
+        llama_bin=fake_bin,
+        gguf_path=gguf,
+        log_path=log_path,
+        popen_fn=racy,
+        health_fn=lambda _url: True,
+        sleep_fn=lambda _s: None,
+    )
+    with handle:
+        assert len(ports) == 2
+        assert handle.actual_port == int(ports[1])
+
+    # Persistent bind failure and a fixed port: no retry loop, clear error.
+    def always_bound(_cmd: list[str], **kwargs: Any) -> _LogProc:
+        proc = _LogProc(b"Address already in use\n", exit_code=1)
+        proc.write(kwargs["stderr"])
+        return proc
+
+    for port, text in ((0, "could not bind"), (18090, "fixed port 18090")):
+        with pytest.raises(llama.LlamaServerError, match=text):
+            llama.LlamaServerHandle(
+                llama_bin=fake_bin,
+                gguf_path=gguf,
+                port=port,
+                log_path=log_path,
+                popen_fn=always_bound,
+                health_fn=lambda _url: False,
+                sleep_fn=lambda _s: None,
+            ).start()

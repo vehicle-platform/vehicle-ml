@@ -14,6 +14,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from vehicle_ml.ride_llm.eval.heldout.validate import (
+    load_heldout_forbidden,
+    load_heldout_questions,
+    load_heldout_spec,
+)
+
 ALWAYS_FORBIDDEN: dict[str, re.Pattern[str]] = {
     "internal_prefix": re.compile(r"\b(?:did|derived|sensor|window|const)\.[A-Za-z]"),
     "snake_case": re.compile(r"\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"),
@@ -24,8 +30,6 @@ MODEL_PATH = re.compile(r"[\\/]|\.gguf\b")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 MAX_RATE_WAITS = 5
 RATE_WAIT_CAP_S = 65.0
-
-DEFAULT_HELDOUT_DIR = Path(__file__).resolve().parent.parent / "eval" / "heldout"
 
 
 @dataclass(frozen=True)
@@ -58,16 +62,13 @@ class HeldoutScore:
 
 
 def load_heldout_items(heldout_dir: Path, locale: str) -> list[HeldoutItem]:
-    """Load run-1 held-out spec + locale questions from ``heldout_dir``."""
-    spec_path = heldout_dir / "spec.json"
-    locale_path = heldout_dir / "locales" / f"{locale}.json"
-    spec_data = json.loads(spec_path.read_text(encoding="utf-8"))
-    locale_data = json.loads(locale_path.read_text(encoding="utf-8"))
-    questions: dict[str, str] = locale_data["questions"]
-    forbid_groups: dict[str, list[str]] = locale_data.get("forbidden", {})
+    """Load run-1 held-out spec + locale questions via the shared eval/heldout loaders."""
+    spec_items = load_heldout_spec(heldout_dir)
+    questions = load_heldout_questions(heldout_dir, (locale,))[locale]
+    forbid_groups = load_heldout_forbidden(locale, heldout_dir)
 
     items: list[HeldoutItem] = []
-    for raw in spec_data["items"]:
+    for raw in spec_items:
         item_id = str(raw["id"])
         expectations = tuple(
             HeldoutExpectation(

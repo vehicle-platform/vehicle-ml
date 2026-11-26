@@ -9,7 +9,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,10 +18,16 @@ DEFAULT_CTX_SIZE = 4096
 DEFAULT_PARALLEL = 1
 DEFAULT_STARTUP_TIMEOUT_S = 60.0
 DEFAULT_POLL_INTERVAL_S = 0.5
+LOG_TAIL_LINES = 20
+_BIND_ERROR_MARKERS = ("address already in use", "couldn't bind", "failed to bind", "bind failed")
 
 
 class LlamaServerError(RuntimeError):
     """Raised when `llama-server` cannot be located, started, or becomes unhealthy."""
+
+
+class _PortBindError(Exception):
+    """Internal: the server exited because its port was already taken."""
 
 
 def pick_free_port(host: str = "127.0.0.1") -> int:
@@ -71,6 +77,15 @@ def default_health_check(url: str, timeout_s: float = 2.0) -> bool:
         return False
 
 
+def effective_args(
+    ctx_size: int = DEFAULT_CTX_SIZE,
+    parallel: int = DEFAULT_PARALLEL,
+    server_args: Sequence[str] = (),
+) -> list[str]:
+    """Machine-independent `llama-server` flags of a run (no paths, host or port)."""
+    return ["-c", str(ctx_size), "-np", str(parallel), *server_args]
+
+
 def build_command(
     llama_bin: Path,
     gguf_path: Path,
@@ -78,8 +93,9 @@ def build_command(
     port: int,
     ctx_size: int = DEFAULT_CTX_SIZE,
     parallel: int = DEFAULT_PARALLEL,
+    server_args: Sequence[str] = (),
 ) -> list[str]:
-    """Build the exact `llama-server` argv (`-c 4096 -np 1` by default)."""
+    """Build the exact `llama-server` argv (`-c 4096 -np 1` plus per-model ``server_args``)."""
     return [
         str(llama_bin),
         "-m",
@@ -88,10 +104,7 @@ def build_command(
         host,
         "--port",
         str(port),
-        "-c",
-        str(ctx_size),
-        "-np",
-        str(parallel),
+        *effective_args(ctx_size, parallel, server_args),
     ]
 
 
@@ -105,6 +118,8 @@ class LlamaServerHandle:
     port: int = 0
     ctx_size: int = DEFAULT_CTX_SIZE
     parallel: int = DEFAULT_PARALLEL
+    server_args: tuple[str, ...] = ()
+    log_path: Path | None = None
     startup_timeout_s: float = DEFAULT_STARTUP_TIMEOUT_S
     poll_interval_s: float = DEFAULT_POLL_INTERVAL_S
     popen_fn: Callable[..., Any] = subprocess.Popen
@@ -113,6 +128,7 @@ class LlamaServerHandle:
     monotonic_fn: Callable[[], float] = time.monotonic
 
     _proc: Any = None
+    _log: Any = None
     actual_port: int = 0
 
     @property
@@ -124,6 +140,37 @@ class LlamaServerHandle:
         return f"{self.base_url}/v1"
 
     def start(self) -> LlamaServerHandle:
+        """Start the server; retry once with a fresh port when an auto-picked port was taken."""
+        attempts = 1 if self.port > 0 else 2
+        for _ in range(attempts):
+            try:
+                return self._start_once()
+            except _PortBindError:
+                continue
+        kind = "the fixed port" if self.port > 0 else "a free port"
+        raise LlamaServerError(
+            f"llama-server could not bind {kind} {self.actual_port} "
+            f"({attempts} attempt(s)){self._log_hint()}"
+        )
+
+    def _log_tail(self) -> str:
+        if self.log_path is None or not self.log_path.is_file():
+            return ""
+        lines = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(lines[-LOG_TAIL_LINES:])
+
+    def _log_hint(self) -> str:
+        tail = self._log_tail()
+        if not tail:
+            return ""
+        return f"; last stderr lines ({self.log_path}):\n{tail}"
+
+    def _close_log(self) -> None:
+        log, self._log = self._log, None
+        if log is not None:
+            log.close()
+
+    def _start_once(self) -> LlamaServerHandle:
         self.actual_port = self.port if self.port > 0 else pick_free_port(self.host)
         cmd = build_command(
             self.llama_bin,
@@ -132,20 +179,27 @@ class LlamaServerHandle:
             self.actual_port,
             ctx_size=self.ctx_size,
             parallel=self.parallel,
+            server_args=self.server_args,
         )
-        self._proc = self.popen_fn(
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        stderr_target: Any = subprocess.DEVNULL
+        if self.log_path is not None:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._log = self.log_path.open("wb")
+            stderr_target = self._log
+        self._proc = self.popen_fn(cmd, stdout=subprocess.DEVNULL, stderr=stderr_target)
         deadline = self.monotonic_fn() + self.startup_timeout_s
         health_url = f"{self.base_url}/health"
         while True:
             rc = self._proc.poll()
             if rc is not None:
                 self._proc = None
+                self._close_log()
+                tail = self._log_tail()
+                if any(marker in tail.lower() for marker in _BIND_ERROR_MARKERS):
+                    raise _PortBindError
                 raise LlamaServerError(
-                    f"llama-server exited prematurely with code {rc} for {self.gguf_path.name}"
+                    f"llama-server exited prematurely with code {rc} for "
+                    f"{self.gguf_path.name}{self._log_hint()}"
                 )
             if self.health_fn(health_url):
                 return self
@@ -153,23 +207,24 @@ class LlamaServerHandle:
                 self.stop()
                 raise LlamaServerError(
                     f"llama-server did not become healthy at {health_url} "
-                    f"within {self.startup_timeout_s:.1f}s"
+                    f"within {self.startup_timeout_s:.1f}s{self._log_hint()}"
                 )
             self.sleep_fn(self.poll_interval_s)
 
     def stop(self) -> None:
         proc = self._proc
         self._proc = None
-        if proc is None:
-            return
-        if proc.poll() is not None:
-            return
-        proc.terminate()
         try:
-            proc.wait(timeout=10.0)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5.0)
+            if proc is None or proc.poll() is not None:
+                return
+            proc.terminate()
+            try:
+                proc.wait(timeout=10.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5.0)
+        finally:
+            self._close_log()
 
     def __enter__(self) -> LlamaServerHandle:
         return self.start()

@@ -297,11 +297,30 @@ def validate_heldout(heldout_dir: Path | None = None) -> ValidationReport:
     )
 
 
-def load_heldout_questions(heldout_dir: Path | None = None) -> dict[str, dict[str, str]]:
+def load_heldout_spec(heldout_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Return the raw spec items (id, topic, expect, facts, forbid) of a held-out directory."""
+    root = heldout_dir or DEFAULT_HELDOUT_DIR
+    items: list[dict[str, Any]] = _load_json_object(root / "spec.json").get("items", [])
+    return items
+
+
+def load_heldout_forbidden(locale: str, heldout_dir: Path | None = None) -> dict[str, list[str]]:
+    """Return the forbidden-pattern groups (regex source strings) of one locale."""
+    root = heldout_dir or DEFAULT_HELDOUT_DIR
+    forbidden: dict[str, list[str]] = _load_json_object(root / "locales" / f"{locale}.json").get(
+        "forbidden", {}
+    )
+    return forbidden
+
+
+def load_heldout_questions(
+    heldout_dir: Path | None = None,
+    locales: tuple[str, ...] = LOCALES,
+) -> dict[str, dict[str, str]]:
     """Return {locale: {id: question}} for contamination checks."""
     root = heldout_dir or DEFAULT_HELDOUT_DIR
     result: dict[str, dict[str, str]] = {}
-    for locale in LOCALES:
+    for locale in locales:
         data = _load_json_object(root / "locales" / f"{locale}.json")
         result[locale] = dict(data["questions"])
     return result

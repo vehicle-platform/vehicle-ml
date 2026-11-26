@@ -1,4 +1,4 @@
-"""CLI entry point for `python -m ride_llm.bakeoff` / `vehicle_ml.ride_llm.bakeoff`."""
+"""CLI entry point for `python -m vehicle_ml.ride_llm.bakeoff`."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from vehicle_ml.ride_llm.bakeoff.runner import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m ride_llm.bakeoff",
+        prog="python -m vehicle_ml.ride_llm.bakeoff",
         description="Run the Ride LLM base-model bake-off harness (D-132 stage 0).",
     )
     parser.add_argument(
@@ -94,7 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--out",
         type=Path,
         default=DEFAULT_OUT_DIR,
-        help="Output directory for comparison.md and comparison.json (git-ignored).",
+        help="Output directory for comparison.md, comparison.json and per-model raw files "
+        "(default: src/vehicle_ml/ride_llm/bakeoff/out/, git-ignored).",
     )
     run_p.add_argument(
         "--llama-server",

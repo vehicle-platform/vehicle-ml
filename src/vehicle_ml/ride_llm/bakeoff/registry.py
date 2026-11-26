@@ -31,6 +31,7 @@ class ModelSpec:
     sha256: str
     license: str
     notes: str = ""
+    server_args: tuple[str, ...] = ()
 
     def matches(self, name: str) -> bool:
         key = name.strip().lower()
@@ -41,6 +42,13 @@ def _parse_entry(raw: dict[str, Any]) -> ModelSpec:
     aliases_raw = raw.get("aliases", [])
     if not isinstance(aliases_raw, list):
         raise ValueError(f"model {raw.get('id')!r}: aliases must be a list")
+    server_args_raw = raw.get("server_args", [])
+    if not isinstance(server_args_raw, list) or not all(
+        isinstance(arg, str) and arg for arg in server_args_raw
+    ):
+        raise ValueError(
+            f"model {raw.get('id')!r}: server_args must be a list of non-empty strings"
+        )
     sha = str(raw["sha256"]).strip().lower()
     if len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
         raise ValueError(f"model {raw.get('id')!r}: invalid sha256 {sha!r}")
@@ -56,6 +64,7 @@ def _parse_entry(raw: dict[str, Any]) -> ModelSpec:
         sha256=sha,
         license=str(raw["license"]),
         notes=str(raw.get("notes", "")),
+        server_args=tuple(server_args_raw),
     )
 
 

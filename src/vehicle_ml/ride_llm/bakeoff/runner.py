@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from vehicle_ml.ride_llm.bakeoff.heldout import (
-    DEFAULT_HELDOUT_DIR,
     PostChatFn,
     default_post_chat,
     run_heldout_eval,
@@ -23,11 +22,13 @@ from vehicle_ml.ride_llm.bakeoff.llama import (
     DEFAULT_STARTUP_TIMEOUT_S,
     LlamaServerHandle,
     default_health_check,
+    effective_args,
     find_llama_server,
 )
 from vehicle_ml.ride_llm.bakeoff.registry import ModelSpec, verify_gguf
+from vehicle_ml.ride_llm.eval.heldout.validate import DEFAULT_HELDOUT_DIR
 
-DEFAULT_OUT_DIR = Path("ride_llm/bakeoff/out")
+DEFAULT_OUT_DIR = Path(__file__).resolve().parent / "out"  # git-ignored
 DEFAULT_MODELS_DIR = Path("../local/models")
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
 
@@ -127,25 +128,40 @@ def _fmt_ms(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0f}"
 
 
-def render_markdown(rows: list[BakeoffRow], started_utc: str) -> str:
+def effective_server_args(spec: ModelSpec, config: BakeoffConfig) -> list[str]:
+    """The machine-independent llama-server flags used for ``spec`` in this run."""
+    return effective_args(config.ctx_size, config.parallel, spec.server_args)
+
+
+def render_markdown(
+    rows: list[BakeoffRow],
+    started_utc: str,
+    model_args: dict[str, list[str]] | None = None,
+) -> str:
     """Render all bake-off rows as one Markdown comparison table."""
     lines = [
         "# Ride LLM Base-Model Bake-Off (D-132 Stage 0)",
         "",
         f"Run started (UTC): `{started_utc}`",
         "",
-        "| Model | Licence | Suite | Locale | N | Tool Acc | Fact Cov | "
+        "| Model | Quant | Licence | Suite | Locale | N | Tool Acc | Fact Cov | "
         "Forbidden | Guard Fallbacks | p50 (ms) | p95 (ms) | Errors |",
-        "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in rows:
         lines.append(
-            f"| `{row.model_id}` | {row.license} | {row.suite} | {row.locale} | "
+            f"| `{row.model_id}` | {row.quantization} | {row.license} | {row.suite} | "
+            f"{row.locale} | "
             f"{row.questions} | {_fmt_pct(row.tool_accuracy)} | {_fmt_pct(row.fact_coverage)} | "
             f"{row.answers_with_forbidden} ({row.forbidden_hits}) | {row.guard_fallbacks} | "
             f"{_fmt_ms(row.latency_p50_ms)} | {_fmt_ms(row.latency_p95_ms)} | {row.errors} |"
         )
     lines.append("")
+    if model_args:
+        lines.extend(["Effective `llama-server` flags per model:", ""])
+        for model_id, args in model_args.items():
+            lines.append(f"- `{model_id}`: `{' '.join(args)}`")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -220,6 +236,8 @@ def _evaluate_model(
         port=config.port,
         ctx_size=config.ctx_size,
         parallel=config.parallel,
+        server_args=spec.server_args,
+        log_path=model_out / "llama-server.log",
         startup_timeout_s=config.startup_timeout_s,
         popen_fn=hooks.popen_fn,
         health_fn=hooks.health_fn,
@@ -274,6 +292,7 @@ def run_bakeoff(
         on_model_ready=on_model_ready,
     )
 
+    model_args = {spec.id: effective_server_args(spec, config) for spec, _ in verified}
     rows: list[BakeoffRow] = []
     for spec, gguf_path in verified:
         rows.extend(
@@ -296,11 +315,19 @@ def run_bakeoff(
         "locales": list(config.locales),
         "ctx_size": config.ctx_size,
         "parallel": config.parallel,
+        "models": {
+            spec.id: {
+                "quantization": spec.quantization,
+                "server_args": list(spec.server_args),
+                "effective_args": model_args[spec.id],
+            }
+            for spec, _ in verified
+        },
         "rows": [asdict(row) for row in rows],
     }
     json_path.write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    md_path.write_text(render_markdown(rows, started_utc), encoding="utf-8")
+    md_path.write_text(render_markdown(rows, started_utc, model_args), encoding="utf-8")
     return rows, md_path, json_path
