@@ -71,7 +71,7 @@ def test_contamination_guard_rejects_heldout_overlap() -> None:
         check_heldout_contamination([sample_en], heldout)
 
 
-def test_complaints_i18n_and_v033_complaints_consumed(
+def test_complaints_i18n_and_en_complaints_consumed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sample_displayable = dict(faults.FAULTS["IGN-001"])
@@ -85,7 +85,7 @@ def test_complaints_i18n_and_v033_complaints_consumed(
         "COL-001": sample_unconfirmed,
     }
 
-    monkeypatch.setattr(faults, "FAULTS", patched_faults, raising=False)
+    monkeypatch.setattr(faults, "FAULTS", patched_faults)
     monkeypatch.setattr(
         faults,
         "COMPLAINTS_I18N",
@@ -95,7 +95,6 @@ def test_complaints_i18n_and_v033_complaints_consumed(
                 "COL-001": ("synthetic locale complaint beta",),
             }
         },
-        raising=False,
     )
 
     pairs = generate_pairs(per_family=4, seed=11)
@@ -111,5 +110,47 @@ def test_signal_unit_rejects_unknown_signal() -> None:
         templates._signal_unit("NONEXISTENT_SIGNAL")
 
 
-def test_first_measurable_signal_fallback() -> None:
-    assert templates._first_measurable_signal({"needs": ["sensor.vibration"]}) == "COOLANT_TEMP"
+def test_real_defs_complaints_cover_both_locales() -> None:
+    """Real vehicle_defs data (no monkeypatching) yields complaints for en and tr."""
+    for locale in ("en", "tr"):
+        entries = templates._complaints_for_locale(locale)
+        assert entries
+        for fid, phrase in entries:
+            assert fid in faults.FAULTS
+            assert phrase
+            assert templates._first_measurable_signal(faults.FAULTS[fid]) in (
+                templates._SYNTHETIC_CATALOG_RANGES
+            )
+    assert {p.locale for p in generate_pairs(per_family=4) if p.template_id == "symptom_check"} == {
+        "en",
+        "tr",
+    }
+
+
+def test_complaints_unknown_locale_raises() -> None:
+    with pytest.raises(ValueError, match="no complaints for locale 'xx'"):
+        templates._complaints_for_locale("xx")
+
+
+def test_first_measurable_signal_raises_without_measurable_need() -> None:
+    with pytest.raises(LookupError, match="no measurable signal"):
+        templates._first_measurable_signal({"id": "X-1", "needs": ["sensor.vibration"]})
+    assert templates._first_measurable_signal({"needs": ["did.ENGINE_SPEED"]}) == "ENGINE_SPEED"
+
+
+def test_synthetic_tables_validated_against_defs(monkeypatch: pytest.MonkeyPatch) -> None:
+    templates._validate_synthetic_tables()
+    monkeypatch.setitem(templates._SYNTHETIC_CATALOG_RANGES, "NOT_A_SIGNAL", (1.0, 2.0, 1))
+    with pytest.raises(KeyError, match="NOT_A_SIGNAL"):
+        templates._validate_synthetic_tables()
+    monkeypatch.delitem(templates._SYNTHETIC_CATALOG_RANGES, "NOT_A_SIGNAL")
+    monkeypatch.setitem(templates._SYNTHETIC_CATALOG_RANGES, "FUEL_LEVEL", (0.0, 500.0, 1))
+    with pytest.raises(ValueError, match="outside the vehicle_defs limits"):
+        templates._validate_synthetic_tables()
+    monkeypatch.setitem(templates._SYNTHETIC_CATALOG_RANGES, "FUEL_LEVEL", (15.0, 95.0, 1))
+    monkeypatch.setattr(
+        templates, "_DATA_CARD_BINDINGS", (("x", "ride_over_rev_time"), ("y", "ENGINE_LOAD"))
+    )
+    monkeypatch.delitem(templates._SYNTHETIC_DERIVED_RANGES, "ride_over_rev_time")
+    with pytest.raises(ValueError, match="no synthetic range"):
+        templates._validate_synthetic_tables()

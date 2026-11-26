@@ -32,7 +32,11 @@ _LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 _NUMBER_RE = re.compile(r"(?:(?<![A-Za-z0-9_])-)?\d+(?:\.\d+)?")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
-_CATALOG_RANGES: dict[str, tuple[float, float, int]] = {
+# Synthetic sampling ranges (low, high, decimals) used only to draw plausible-looking tool
+# results for training pairs. They are NOT vehicle facts: signal names, units and the hard
+# physical limits come from vehicle_defs, and `_validate_synthetic_tables` checks at import
+# that every key exists there and every range stays inside the defs min/max.
+_SYNTHETIC_CATALOG_RANGES: dict[str, tuple[float, float, int]] = {
     "COOLANT_TEMP": (68.0, 112.0, 1),
     "BATTERY_VOLTAGE": (11.6, 14.4, 2),
     "VEHICLE_SPEED": (22.0, 114.0, 1),
@@ -43,7 +47,7 @@ _CATALOG_RANGES: dict[str, tuple[float, float, int]] = {
     "FUEL_LEVEL": (15.0, 95.0, 1),
 }
 
-_DERIVED_RANGES: dict[str, tuple[float, float, int]] = {
+_SYNTHETIC_DERIVED_RANGES: dict[str, tuple[float, float, int]] = {
     "ride_distance": (6.5, 165.0, 1),
     "ride_time": (420.0, 7200.0, 0),
     "ride_stop_count": (1.0, 24.0, 0),
@@ -54,6 +58,7 @@ _DERIVED_RANGES: dict[str, tuple[float, float, int]] = {
     "ride_fuel_consumption": (2.6, 4.4, 2),
 }
 
+# Data card topic -> signal binding (synthetic sampling, validated against defs at import).
 _DATA_CARD_BINDINGS: tuple[tuple[str, str], ...] = (
     ("coolant", "COOLANT_TEMP"),
     ("battery", "BATTERY_VOLTAGE"),
@@ -65,6 +70,36 @@ _DATA_CARD_BINDINGS: tuple[tuple[str, str], ...] = (
     ("stops", "ride_stop_count"),
     ("ride", "ride_distance"),
 )
+
+
+def _defs_limits(name: str) -> tuple[float, float]:
+    """Return the (min, max) hard limits of a defs signal; raise KeyError if absent."""
+    if name in vehicle_catalog.SIGNALS:
+        sig = vehicle_catalog.SIGNALS[name]
+        return float(sig["min"]), float(sig["max"])
+    if name in vehicle_derived.SIGNALS:
+        low, high = vehicle_derived.SIGNALS[name]["range"]
+        return float(low), float(high)
+    raise KeyError(f"signal {name!r} not found in vehicle_defs")
+
+
+def _validate_synthetic_tables() -> None:
+    """Fail at import if a synthetic table drifts from vehicle_defs (invariant 2)."""
+    tables = (_SYNTHETIC_CATALOG_RANGES, _SYNTHETIC_DERIVED_RANGES)
+    for table in tables:
+        for name, (low, high, _decimals) in table.items():
+            limit_low, limit_high = _defs_limits(name)
+            if not (limit_low <= low < high <= limit_high):
+                raise ValueError(
+                    f"synthetic range for {name!r} ({low}, {high}) is outside the "
+                    f"vehicle_defs limits ({limit_low}, {limit_high})"
+                )
+    for _topic, name in _DATA_CARD_BINDINGS:
+        if name not in _SYNTHETIC_CATALOG_RANGES and name not in _SYNTHETIC_DERIVED_RANGES:
+            raise ValueError(f"data card binding {name!r} has no synthetic range")
+
+
+_validate_synthetic_tables()
 
 
 class NumberGuardError(ValueError):
@@ -178,7 +213,7 @@ def check_heldout_contamination(
     heldout_by_locale: dict[str, dict[str, str]],
     *,
     n: int = 3,
-    threshold: float = 0.8,
+    threshold: float = 0.5,
 ) -> None:
     """Fail if any generated question has n-gram overlap >= threshold with held-out."""
     heldout_entries: list[tuple[str, str, str]] = [
@@ -233,11 +268,11 @@ def _build_signal_stats_pairs(
     per_family: int,
 ) -> list[GeneratedPair]:
     pairs: list[GeneratedPair] = []
-    signals = list(_CATALOG_RANGES)
+    signals = list(_SYNTHETIC_CATALOG_RANGES)
     questions = tpl["signal_stats"]["questions"]
     for idx in range(per_family):
         sig = signals[idx % len(signals)]
-        low, high, dec = _CATALOG_RANGES[sig]
+        low, high, dec = _SYNTHETIC_CATALOG_RANGES[sig]
         unit = _signal_unit(sig)
         v_min = _sample_value(rng, low, low + (high - low) * 0.35, dec)
         v_max = _sample_value(rng, low + (high - low) * 0.65, high, dec)
@@ -275,11 +310,11 @@ def _build_ride_summary_pairs(
     per_family: int,
 ) -> list[GeneratedPair]:
     pairs: list[GeneratedPair] = []
-    metrics = list(_DERIVED_RANGES)
+    metrics = list(_SYNTHETIC_DERIVED_RANGES)
     questions = tpl["ride_summary"]["questions"]
     for idx in range(per_family):
         metric = metrics[idx % len(metrics)]
-        low, high, dec = _DERIVED_RANGES[metric]
+        low, high, dec = _SYNTHETIC_DERIVED_RANGES[metric]
         unit = _signal_unit(metric)
         val = _sample_value(rng, low, high, dec)
         sid = _session_id(rng)
@@ -309,7 +344,7 @@ def _build_data_card_pairs(
     questions = tpl["data_card"]["questions"]
     for idx in range(per_family):
         topic, metric = _DATA_CARD_BINDINGS[idx % len(_DATA_CARD_BINDINGS)]
-        bounds = _CATALOG_RANGES.get(metric) or _DERIVED_RANGES[metric]
+        bounds = _SYNTHETIC_CATALOG_RANGES.get(metric) or _SYNTHETIC_DERIVED_RANGES[metric]
         val = _sample_value(rng, *bounds)
         unit = _signal_unit(metric)
         sid = _session_id(rng)
@@ -335,11 +370,11 @@ def _build_compare_pairs(
     per_family: int,
 ) -> list[GeneratedPair]:
     pairs: list[GeneratedPair] = []
-    signals = list(_CATALOG_RANGES)
+    signals = list(_SYNTHETIC_CATALOG_RANGES)
     questions = tpl["compare_sessions"]["questions"]
     for idx in range(per_family):
         sig = signals[idx % len(signals)]
-        low, high, dec = _CATALOG_RANGES[sig]
+        low, high, dec = _SYNTHETIC_CATALOG_RANGES[sig]
         unit = _signal_unit(sig)
         val_a = _sample_value(rng, low, high, dec)
         val_b = _sample_value(rng, low, high, dec)
@@ -413,35 +448,56 @@ def _build_fault_lookup_pairs(
 
 
 def _complaints_for_locale(locale: str) -> list[tuple[str, str]]:
-    """Collect (fault_id, complaint_phrase) pairs from vehicle_defs.faults."""
-    i18n: dict[str, dict[str, tuple[str, ...]]] = getattr(faults, "COMPLAINTS_I18N", {})
+    """Collect (fault_id, complaint_phrase) pairs from vehicle_defs.faults.
+
+    Only faults with a measurable sampled signal are returned (see
+    `_first_measurable_signal`). A locale with no complaints is an error, never ``[]``.
+    """
+    i18n: dict[str, dict[str, tuple[str, ...]]] = faults.COMPLAINTS_I18N
     if locale in i18n and i18n[locale]:
-        return [
+        raw = [
             (fid, phrase)
             for fid, phrases in i18n[locale].items()
             if fid in faults.FAULTS
             for phrase in phrases
         ]
-    if locale != "en":
-        return []
-    entries: list[tuple[str, str]] = []
-    for fid, fault in faults.FAULTS.items():
-        raw_complaints = fault.get("complaints")
-        if raw_complaints:
-            for phrase in raw_complaints:
-                entries.append((fid, str(phrase)))
-        else:
-            entries.append((fid, str(fault["root_cause"])))
+    elif locale == "en":
+        raw = []
+        for fid, fault in faults.FAULTS.items():
+            raw_complaints = fault.get("complaints")
+            if raw_complaints:
+                raw.extend((fid, str(phrase)) for phrase in raw_complaints)
+            else:
+                raw.append((fid, str(fault["root_cause"])))
+    else:
+        raise ValueError(
+            f"vehicle_defs has no complaints for locale {locale!r} "
+            f"(COMPLAINTS_I18N locales: {sorted(i18n)}; 'en' comes from FAULTS)"
+        )
+    entries = [(fid, phrase) for fid, phrase in raw if _measurable_signal(faults.FAULTS[fid])]
+    if not entries:
+        raise ValueError(f"no measurable complaints available for locale {locale!r}")
     return entries
 
 
-def _first_measurable_signal(entry: dict[str, Any]) -> str:
+def _measurable_signal(entry: dict[str, Any]) -> str | None:
     for need in entry.get("needs", []):
         if isinstance(need, str) and need.startswith("did."):
             candidate = need.removeprefix("did.")
-            if candidate in _CATALOG_RANGES:
+            if candidate in _SYNTHETIC_CATALOG_RANGES:
                 return candidate
-    return "COOLANT_TEMP"
+    return None
+
+
+def _first_measurable_signal(entry: dict[str, Any]) -> str:
+    """First ``did.*`` need of a fault that has a synthetic range; error if none."""
+    signal = _measurable_signal(entry)
+    if signal is None:
+        raise LookupError(
+            f"fault {entry.get('id')!r} has no measurable signal among "
+            f"{sorted(_SYNTHETIC_CATALOG_RANGES)}"
+        )
+    return signal
 
 
 def _build_symptom_pairs(
@@ -451,14 +507,12 @@ def _build_symptom_pairs(
     per_family: int,
 ) -> list[GeneratedPair]:
     complaints = _complaints_for_locale(locale)
-    if not complaints:
-        return []
     pairs: list[GeneratedPair] = []
     for idx in range(min(per_family, len(complaints))):
         fid, phrase = complaints[idx]
         entry = faults.FAULTS[fid]
         sig = _first_measurable_signal(entry)
-        val = _sample_value(rng, *_CATALOG_RANGES[sig])
+        val = _sample_value(rng, *_SYNTHETIC_CATALOG_RANGES[sig])
         unit = _signal_unit(sig)
         sid = _session_id(rng)
         label = tpl["signal_labels"][sig]
@@ -516,11 +570,11 @@ def _build_explain_pairs(
     per_family: int,
 ) -> list[GeneratedPair]:
     pairs: list[GeneratedPair] = []
-    signals = list(_CATALOG_RANGES)
+    signals = list(_SYNTHETIC_CATALOG_RANGES)
     questions = tpl["explain_reading"]["questions"]
     for idx in range(per_family):
         sig = signals[idx % len(signals)]
-        low, high, dec = _CATALOG_RANGES[sig]
+        low, high, dec = _SYNTHETIC_CATALOG_RANGES[sig]
         unit = _signal_unit(sig)
         typical_low = _sample_value(rng, low, low + (high - low) * 0.3, dec)
         typical_high = _sample_value(rng, low + (high - low) * 0.5, low + (high - low) * 0.75, dec)
@@ -562,7 +616,7 @@ def generate_pairs(
     per_family: int = 8,
     seed: int = 42,
     heldout_dir: Path | None = None,
-    overlap_threshold: float = 0.8,
+    overlap_threshold: float = 0.5,
 ) -> list[GeneratedPair]:
     """Generate verified template training pairs across locales."""
     rng = random.Random(seed)
