@@ -337,6 +337,14 @@ Results are written to `comparison.md` and `comparison.json` in the `--out` dire
 `llama-server.log` (stderr) and the raw eval JSON. The comparison records the effective
 `llama-server` flags of every model.
 
+Metrics notes: tokens/s is the generation-token delta divided by the generation-time delta of
+`llama-server` `/metrics` over each suite window (n/a if the endpoint is unreachable). Peak RSS
+is the high-water mark of `ps -o rss=` sampled every 250 ms (n/a if `ps` fails). Held-out tool
+scoring compares argument values after removing one leading `did.` prefix, because
+`vehicle-server` passes `did.<DID_NAME>` while the frozen held-out spec anchors `^<DID_NAME>$`;
+the frozen spec itself is unchanged. The raw held-out items keep the tool arguments so a run can
+be re-scored offline.
+
 ## Build
 
 ```sh

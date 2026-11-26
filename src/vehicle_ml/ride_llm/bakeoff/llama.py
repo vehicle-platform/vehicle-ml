@@ -6,11 +6,12 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,14 @@ DEFAULT_STARTUP_TIMEOUT_S = 60.0
 DEFAULT_POLL_INTERVAL_S = 0.5
 LOG_TAIL_LINES = 20
 _BIND_ERROR_MARKERS = ("address already in use", "couldn't bind", "failed to bind", "bind failed")
+_METRIC_KEYS = (
+    "llamacpp:prompt_tokens_total",
+    "llamacpp:prompt_seconds_total",
+    "llamacpp:tokens_predicted_total",
+    "llamacpp:tokens_predicted_seconds_total",
+    "llamacpp:prompt_tokens_seconds",
+    "llamacpp:predicted_tokens_seconds",
+)
 
 
 class LlamaServerError(RuntimeError):
@@ -77,6 +86,96 @@ def default_health_check(url: str, timeout_s: float = 2.0) -> bool:
         return False
 
 
+def parse_prometheus_metrics(text: str) -> dict[str, float]:
+    """Extract numeric llama.cpp counters/gauges from Prometheus `/metrics` output."""
+    out: dict[str, float] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split()
+        if len(parts) < 2:
+            continue
+        name = parts[0].split("{", 1)[0]
+        if name not in _METRIC_KEYS:
+            continue
+        try:
+            out[name] = float(parts[-1])
+        except ValueError:
+            continue
+    return out
+
+
+def default_metrics_fetch(url: str, timeout_s: float = 2.0) -> dict[str, float]:
+    """Fetch and parse `GET <url>` (`/metrics`); returns an empty dict on failure."""
+    request = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:
+            if int(response.status) != 200:
+                return {}
+            return parse_prometheus_metrics(response.read().decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return {}
+
+
+def compute_tokens_per_second(
+    after: dict[str, float],
+    before: dict[str, float] | None = None,
+) -> float | None:
+    """Compute generation tokens/s from cumulative `/metrics` counters (or gauge fallback)."""
+    prev = before or {}
+    d_tok = after.get("llamacpp:tokens_predicted_total", 0.0) - prev.get(
+        "llamacpp:tokens_predicted_total", 0.0
+    )
+    d_sec = after.get("llamacpp:tokens_predicted_seconds_total", 0.0) - prev.get(
+        "llamacpp:tokens_predicted_seconds_total", 0.0
+    )
+    if before is not None and not before:
+        # The window start could not be scraped; a cumulative total is not a window rate.
+        return None
+    if d_tok > 0.0 and d_sec > 0.0:
+        return d_tok / d_sec
+    if before is None:
+        gauge = after.get("llamacpp:predicted_tokens_seconds", 0.0)
+        if gauge > 0.0:
+            return gauge
+    return None
+
+
+def default_rss_mb(pid: int) -> float | None:
+    """Return current resident set size (MiB) for ``pid`` via `ps`, or None if unavailable."""
+    try:
+        out = subprocess.check_output(
+            ["ps", "-o", "rss=", "-p", str(pid)],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+        ).strip()
+        return int(out) / 1024.0 if out else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def probe_llama_version(llama_bin: Path) -> str | None:
+    """Return the first version line of ``llama-server --version``, or None on failure."""
+    try:
+        completed = subprocess.run(
+            [str(llama_bin), "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5.0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    combined = f"{completed.stdout}\n{completed.stderr}"
+    lines = [ln.strip() for ln in combined.splitlines() if ln.strip()]
+    for line in lines:
+        if "version:" in line.lower():
+            return line
+    return lines[0] if lines else None
+
+
 def effective_args(
     ctx_size: int = DEFAULT_CTX_SIZE,
     parallel: int = DEFAULT_PARALLEL,
@@ -104,6 +203,7 @@ def build_command(
         host,
         "--port",
         str(port),
+        "--metrics",
         *effective_args(ctx_size, parallel, server_args),
     ]
 
@@ -124,12 +224,19 @@ class LlamaServerHandle:
     poll_interval_s: float = DEFAULT_POLL_INTERVAL_S
     popen_fn: Callable[..., Any] = subprocess.Popen
     health_fn: Callable[[str], bool] = default_health_check
+    metrics_fn: Callable[[str], dict[str, float]] = default_metrics_fetch
+    rss_fn: Callable[[int], float | None] = default_rss_mb
+    rss_interval_s: float = 0.25
     sleep_fn: Callable[[float], None] = time.sleep
     monotonic_fn: Callable[[], float] = time.monotonic
 
     _proc: Any = None
     _log: Any = None
     actual_port: int = 0
+    peak_rss_mb: float | None = None
+    last_metrics: dict[str, float] = field(default_factory=dict)
+    _rss_stop: threading.Event = field(default_factory=threading.Event)
+    _rss_thread: threading.Thread | None = None
 
     @property
     def base_url(self) -> str:
@@ -138,6 +245,44 @@ class LlamaServerHandle:
     @property
     def openai_url(self) -> str:
         return f"{self.base_url}/v1"
+
+    def sample_rss(self) -> float | None:
+        """Record the running `llama-server` RSS (MiB) and update ``peak_rss_mb``."""
+        pid = getattr(self._proc, "pid", None)
+        if not isinstance(pid, int) or pid <= 0:
+            return None
+        current = self.rss_fn(pid)
+        if current is not None and (self.peak_rss_mb is None or current > self.peak_rss_mb):
+            self.peak_rss_mb = current
+        return current
+
+    def _rss_loop(self) -> None:
+        while not self._rss_stop.wait(self.rss_interval_s):
+            self.sample_rss()
+
+    def _start_rss_sampler(self) -> None:
+        """Sample RSS in the background so ``peak_rss_mb`` is a real high-water mark."""
+        if self.rss_interval_s <= 0 or self._rss_thread is not None:
+            return
+        self._rss_stop.clear()
+        self._rss_thread = threading.Thread(target=self._rss_loop, name="llama-rss", daemon=True)
+        self._rss_thread.start()
+
+    def _stop_rss_sampler(self) -> None:
+        thread, self._rss_thread = self._rss_thread, None
+        if thread is not None:
+            self._rss_stop.set()
+            thread.join(timeout=2.0)
+
+    def collect_metrics(self) -> dict[str, float]:
+        """Fetch `/metrics` and sample RSS while the server is running."""
+        self.sample_rss()
+        if self._proc is None or self._proc.poll() is not None or self.actual_port <= 0:
+            return dict(self.last_metrics)
+        fetched = self.metrics_fn(f"{self.base_url}/metrics")
+        if fetched:
+            self.last_metrics = fetched
+        return dict(self.last_metrics)
 
     def start(self) -> LlamaServerHandle:
         """Start the server; retry once with a fresh port when an auto-picked port was taken."""
@@ -202,6 +347,8 @@ class LlamaServerHandle:
                     f"{self.gguf_path.name}{self._log_hint()}"
                 )
             if self.health_fn(health_url):
+                self.sample_rss()
+                self._start_rss_sampler()
                 return self
             if self.monotonic_fn() >= deadline:
                 self.stop()
@@ -212,6 +359,9 @@ class LlamaServerHandle:
             self.sleep_fn(self.poll_interval_s)
 
     def stop(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self.collect_metrics()
+        self._stop_rss_sampler()
         proc = self._proc
         self._proc = None
         try:
