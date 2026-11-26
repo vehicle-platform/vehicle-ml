@@ -270,7 +270,7 @@ ride data and the HIL bench, and it does not change any safety threshold.
 ## Build
 
 ```sh
-git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.31.0
+git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.33.0
 uv sync
 uv run pytest
 uv run ruff check .
