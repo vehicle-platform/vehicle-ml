@@ -6,6 +6,8 @@ __pycache__/
 .ruff_cache/
 /data/
 /out/
+ride_llm/data/out/
+src/vehicle_ml/ride_llm/data/out/
 *.parquet
 !tests/**/*.parquet
 

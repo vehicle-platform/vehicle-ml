@@ -1,0 +1,78 @@
+{
+  "signal_labels": {
+    "COOLANT_TEMP": "coolant temperature",
+    "BATTERY_VOLTAGE": "battery voltage",
+    "VEHICLE_SPEED": "vehicle speed",
+    "ENGINE_SPEED": "engine speed",
+    "THROTTLE_POS": "throttle position",
+    "INTAKE_AIR_TEMP": "intake air temperature",
+    "ENGINE_LOAD": "engine load",
+    "FUEL_LEVEL": "fuel level"
+  },
+  "derived_labels": {
+    "ride_distance": "ride distance",
+    "ride_time": "ride duration",
+    "ride_stop_count": "stop count",
+    "ride_idle_time": "idle duration",
+    "ride_warmup_time": "warm-up duration",
+    "ride_cranking_dip": "cranking voltage dip",
+    "ride_over_rev_time": "over-rev duration",
+    "ride_fuel_consumption": "average fuel consumption"
+  },
+  "signal_stats": {
+    "questions": [
+      "Report the recorded {signal_label} statistics for session {session_id}.",
+      "Show minimum, average, and peak {signal_label} values logged in session {session_id}."
+    ],
+    "answer": "In session {session_id}, {signal_label} ranged from {min} {unit} to {max} {unit} with an average of {mean} {unit}."
+  },
+  "ride_summary": {
+    "questions": [
+      "Read the {metric_label} metric from the summary of session {session_id}.",
+      "What value was stored for {metric_label} in session {session_id}?"
+    ],
+    "answer": "Session {session_id} logged {metric_label} of {value} {unit}."
+  },
+  "data_card": {
+    "questions": [
+      "Open the {topic} data card for session {session_id}.",
+      "Fetch the latest {topic} telemetry card from session {session_id}."
+    ],
+    "answer": "The {topic} data card for session {session_id} shows {metric_label} at {value} {unit}."
+  },
+  "compare_sessions": {
+    "questions": [
+      "Compare recorded {signal_label} across sessions {session_a} and {session_b}.",
+      "Show the difference in average {signal_label} between sessions {session_a} and {session_b}."
+    ],
+    "answer": "Average {signal_label} was {val_a} {unit} in session {session_a} and {val_b} {unit} in session {session_b}, a difference of {delta} {unit}."
+  },
+  "fault_lookup": {
+    "questions": [
+      "Display the catalog description for entry {fault_id}.",
+      "Retrieve the stored fault catalog record for {fault_id}."
+    ],
+    "answer": "Catalog entry {fault_id} ({subsystem}): {rider_text} Suggested check: {action}"
+  },
+  "symptom_displayable": {
+    "questions": [
+      "Check the catalog and ride telemetry for this symptom report: {complaint}.",
+      "Run a symptom check on session {session_id} for the complaint: {complaint}."
+    ],
+    "answer": "For the reported symptom ({complaint}), session {session_id} measured {signal_label} at {value} {unit}. {rider_text} Inspection step: {action}"
+  },
+  "symptom_data_only": {
+    "questions": [
+      "Check relevant ride measurements in session {session_id} for: {complaint}.",
+      "Pull measured telemetry linked to this symptom in session {session_id}: {complaint}."
+    ],
+    "answer": "Measured data for session {session_id} shows {signal_label} at {value} {unit}. No confirmed fault text is available for this complaint."
+  },
+  "explain_reading": {
+    "questions": [
+      "Explain why {signal_label} reached {value} {unit} during session {session_id}.",
+      "Provide ride context for {signal_label} measuring {value} {unit} in session {session_id}."
+    ],
+    "answer": "Interpretation from ride context for session {session_id}: {signal_label} measured {value} {unit} compared with the prior session range of {typical_low} to {typical_high} {unit}. This is an interpretation from recorded data, not a diagnosis."
+  }
+}
