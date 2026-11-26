@@ -14,7 +14,7 @@ CONFIG = Path(__file__).resolve().parents[1] / "configs" / "physics_cl250.toml"
 
 
 def test_bridge_imports_the_pinned_defs_version() -> None:
-    assert defs_version() == "v0.31.0"
+    assert defs_version() == "v0.33.0"
     assert "ENGINE_SPEED" in vehicle_cl250.DIDS
     assert "gear_estimate" in vehicle_derived.SIGNALS
 

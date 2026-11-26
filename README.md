@@ -331,7 +331,7 @@ Results are written to `ride_llm/bakeoff/out/comparison.md` and
 ## Build
 
 ```sh
-git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.31.0
+git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.33.0
 uv sync
 uv run pytest
 uv run ruff check .

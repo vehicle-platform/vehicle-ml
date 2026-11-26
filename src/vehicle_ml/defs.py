@@ -26,7 +26,9 @@ try:
     import vehicle_defs  # noqa: E402
     from vehicle_defs import (  # noqa: E402
         ble,
+        faults,
         position,
+        vehicle_catalog,
         vehicle_cl250,
         vehicle_constants,
         vehicle_derived,
@@ -63,7 +65,9 @@ def defs_version() -> str:
 
 __all__ = [
     "ble",
+    "faults",
     "position",
+    "vehicle_catalog",
     "vehicle_defs",
     "vehicle_cl250",
     "vehicle_constants",

@@ -1,0 +1,78 @@
+{
+  "signal_labels": {
+    "COOLANT_TEMP": "soğutma suyu sıcaklığı",
+    "BATTERY_VOLTAGE": "akü voltajı",
+    "VEHICLE_SPEED": "araç hızı",
+    "ENGINE_SPEED": "motor devri",
+    "THROTTLE_POS": "gaz kelebeği açıklığı",
+    "INTAKE_AIR_TEMP": "emme havası sıcaklığı",
+    "ENGINE_LOAD": "motor yükü",
+    "FUEL_LEVEL": "yakıt seviyesi"
+  },
+  "derived_labels": {
+    "ride_distance": "sürüş mesafesi",
+    "ride_time": "sürüş süresi",
+    "ride_stop_count": "duruş sayısı",
+    "ride_idle_time": "rölanti süresi",
+    "ride_warmup_time": "ısınma süresi",
+    "ride_cranking_dip": "marş voltaj düşüşü",
+    "ride_over_rev_time": "aşırı devir süresi",
+    "ride_fuel_consumption": "ortalama yakıt tüketimi"
+  },
+  "signal_stats": {
+    "questions": [
+      "{session_id} kaydındaki {signal_label} istatistiklerini raporla.",
+      "{session_id} oturumu için en düşük, ortalama ve en yüksek {signal_label} değerlerini getir."
+    ],
+    "answer": "{session_id} oturumunda {signal_label} en düşük {min} {unit}, ortalama {mean} {unit} ve en yüksek {max} {unit} olarak kaydedildi."
+  },
+  "ride_summary": {
+    "questions": [
+      "{session_id} oturum özetindeki {metric_label} bilgisini oku.",
+      "{session_id} kaydı için saklanan {metric_label} değeri nedir?"
+    ],
+    "answer": "{session_id} oturumu için kayıtlı {metric_label} değeri {value} {unit}."
+  },
+  "data_card": {
+    "questions": [
+      "{session_id} oturumu için {topic} veri kartını aç.",
+      "{session_id} kaydındaki {topic} telemetri kartını göster."
+    ],
+    "answer": "{session_id} oturumunun {topic} veri kartında {metric_label} değeri {value} {unit} olarak görünüyor."
+  },
+  "compare_sessions": {
+    "questions": [
+      "{session_a} ve {session_b} oturumlarındaki {signal_label} verilerini karşılaştır.",
+      "{session_a} ile {session_b} kayıtları arasındaki ortalama {signal_label} farkını göster."
+    ],
+    "answer": "Ortalama {signal_label} {session_a} oturumunda {val_a} {unit}, {session_b} oturumunda {val_b} {unit}; aradaki fark {delta} {unit}."
+  },
+  "fault_lookup": {
+    "questions": [
+      "{fault_id} numaralı arıza kataloğu kaydını görüntüle.",
+      "Katalogda kayıtlı {fault_id} açıklamasını getir."
+    ],
+    "answer": "{fault_id} ({subsystem}) katalog kaydı: {rider_text} Kontrol adımı: {action}"
+  },
+  "symptom_displayable": {
+    "questions": [
+      "Şu belirti bildirimi için katalog ve telemetri kontrolü yap: {complaint}.",
+      "{session_id} oturumunda şu şikayet için belirti taraması çalıştır: {complaint}."
+    ],
+    "answer": "Bildirilen belirti ({complaint}) için {session_id} oturumunda ölçülen {signal_label} değeri {value} {unit}. {rider_text} Kontrol adımı: {action}"
+  },
+  "symptom_data_only": {
+    "questions": [
+      "{session_id} oturumunda şu belirtiyle ilgili ölçülen verileri getir: {complaint}.",
+      "{session_id} kaydından şu şikayetle ilişkili telemetri ölçümlerini göster: {complaint}."
+    ],
+    "answer": "{session_id} oturumundaki ölçümde {signal_label} değeri {value} {unit}. Bu belirti için doğrulanmış arıza metni bulunmuyor."
+  },
+  "explain_reading": {
+    "questions": [
+      "{session_id} oturumunda {signal_label} değerinin {value} {unit} olmasını veri bağlamıyla açıkla.",
+      "{session_id} kaydındaki {value} {unit} düzeyindeki {signal_label} ölçümü için bağlam sun."
+    ],
+    "answer": "{session_id} oturumu veri bağlamı yorumu: {signal_label} ölçümü {value} {unit}; önceki oturum aralığı {typical_low} ile {typical_high} {unit} arasındaydı. Bu kayıtlı veriye dayalı bir yorumdur, kesin teşhis değildir."
+  }
+}
