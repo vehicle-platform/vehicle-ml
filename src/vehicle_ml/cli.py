@@ -9,6 +9,13 @@ from collections.abc import Sequence
 from vehicle_ml.data.store import KINDS, SessionStore
 from vehicle_ml.dataset import build_dataset, write_dataset
 from vehicle_ml.evaluate import evaluate, evaluate_seeds, parse_seeds
+from vehicle_ml.marks import (
+    format_summary,
+    label_windows,
+    load_marks,
+    windows_from_data_dir,
+    windows_from_features,
+)
 
 
 def _parse_bands(text: str | None) -> dict[str, list[tuple[float, float]]]:
@@ -98,12 +105,83 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="add the physics-weighted hybrid score (tuned on validation only)",
     )
+
+    marks_cmd = commands.add_parser(
+        "marks",
+        help="summarise ride marks and map them onto local windows as weak labels (proposed)",
+    )
+    marks_cmd.add_argument("--marks", required=True, help="local marks JSONL file")
+    source_group = marks_cmd.add_mutually_exclusive_group()
+    source_group.add_argument(
+        "--features",
+        default=None,
+        help="local features.parquet with session_id/start_ms/end_ms windows",
+    )
+    source_group.add_argument(
+        "--data-dir",
+        default=None,
+        help="local vehicle-server data directory to cut windows from",
+    )
+    marks_cmd.add_argument("--kinds", default="telemetry,imu")
+    marks_cmd.add_argument("--channels", default="all")
+    marks_cmd.add_argument("--window-ms", type=int, default=2_000)
+    marks_cmd.add_argument("--stride-ms", type=int, default=1_000)
+    marks_cmd.add_argument("--max-gap-ms", type=int, default=500)
+    marks_cmd.add_argument(
+        "--before-s",
+        type=float,
+        default=0.0,
+        help="seconds before window start_ms still matched by a mark (inclusive)",
+    )
+    marks_cmd.add_argument(
+        "--after-s",
+        type=float,
+        default=0.0,
+        help="seconds after window end_ms still matched by a mark (inclusive)",
+    )
     return parser
+
+
+def _run_marks(args: argparse.Namespace) -> int:
+    try:
+        loaded = load_marks(args.marks)
+        if args.features is not None:
+            windows = windows_from_features(args.features)
+        elif args.data_dir is not None:
+            kinds = [kind.strip() for kind in args.kinds.split(",") if kind.strip()]
+            channels = (
+                None
+                if args.channels == "all"
+                else [name.strip() for name in args.channels.split(",") if name.strip()]
+            )
+            if channels == []:
+                raise ValueError("--channels must name at least one channel or be 'all'")
+            windows = windows_from_data_dir(
+                args.data_dir,
+                kinds=kinds,
+                channels=channels,
+                window_ms=args.window_ms,
+                stride_ms=args.stride_ms,
+                max_gap_ms=args.max_gap_ms,
+            )
+        else:
+            windows = []
+        result = label_windows(loaded, windows, before_s=args.before_s, after_s=args.after_s)
+    except ValueError as exc:
+        print(f"vehicle-ml: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"vehicle-ml: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    print(format_summary(result))
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "marks":
+        return _run_marks(args)
     if args.command == "evaluate":
         try:
             holdout_axis, holdout_band = _parse_holdout(args.holdout)
