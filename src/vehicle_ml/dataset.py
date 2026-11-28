@@ -16,7 +16,7 @@ from vehicle_ml.data.store import KINDS, SessionStore
 from vehicle_ml.features import features_frame
 from vehicle_ml.normalize import Standardizer
 from vehicle_ml.split import PARTS, split_sessions
-from vehicle_ml.windows import TIME_COLUMN, DropReport, align_frames, make_windows
+from vehicle_ml.windows import TIME_COLUMN, DropReport, Window, align_frames, make_windows
 
 FRACTIONS: tuple[float, float, float] = (0.7, 0.15, 0.15)
 
@@ -145,7 +145,18 @@ def _kind_frames(
     return frames, excluded
 
 
-def _session_windows(
+@dataclass
+class SessionWindows:
+    """Windows cut from one session on its base kind's raw `device_time_ms` axis."""
+
+    windows: list[Window]
+    report: DropReport
+    channels: dict[str, list[str]] = field(default_factory=dict)
+    excluded: set[str] = field(default_factory=set)
+    base_kind: str | None = None
+
+
+def session_windows(
     store: SessionStore,
     session_id: str,
     kinds: Sequence[str],
@@ -153,12 +164,12 @@ def _session_windows(
     window_ms: int,
     stride_ms: int,
     max_gap_ms: int,
-    bands: Mapping[str, Sequence[tuple[float, float]]],
-) -> _SessionData:
+) -> SessionWindows:
+    """Align the session's kinds onto the base kind and cut fixed windows (no features)."""
     frames, excluded = _kind_frames(store, session_id, kinds, channels)
     if not frames:
         report = DropReport(candidates=0, kept=0, dropped={"no_data": 1})
-        return _SessionData(pd.DataFrame(), report, excluded=excluded)
+        return SessionWindows([], report, excluded=excluded)
 
     # Time base: the kind with the most rows; ties go to the earlier kind in KINDS.
     base_kind = max(frames, key=lambda kind: (len(frames[kind]), -KINDS.index(kind)))
@@ -192,12 +203,28 @@ def _session_windows(
         stride_ms=stride_ms,
         max_gap_ms=max_gap_ms,
     )
+    return SessionWindows(windows, report, channels_by_kind, excluded, base_kind)
+
+
+def _session_windows(
+    store: SessionStore,
+    session_id: str,
+    kinds: Sequence[str],
+    channels: Sequence[str] | None,
+    window_ms: int,
+    stride_ms: int,
+    max_gap_ms: int,
+    bands: Mapping[str, Sequence[tuple[float, float]]],
+) -> _SessionData:
+    cut = session_windows(store, session_id, kinds, channels, window_ms, stride_ms, max_gap_ms)
+    if cut.base_kind is None:
+        return _SessionData(pd.DataFrame(), cut.report, excluded=cut.excluded)
     frame = (
-        features_frame(windows, bands, report=report, allow_unknown=True)
-        if windows
+        features_frame(cut.windows, bands, report=cut.report, allow_unknown=True)
+        if cut.windows
         else pd.DataFrame()
     )
-    return _SessionData(frame, report, channels_by_kind, excluded, base_kind)
+    return _SessionData(frame, cut.report, cut.channels, cut.excluded, cut.base_kind)
 
 
 def _defs_version(session_dir: Path) -> str | None:
