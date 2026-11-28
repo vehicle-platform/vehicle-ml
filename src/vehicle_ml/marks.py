@@ -31,9 +31,10 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
 from vehicle_ml.data.store import KINDS, SessionStore
-from vehicle_ml.dataset import _kind_frames
-from vehicle_ml.windows import TIME_COLUMN, Window, align_frames, make_windows
+from vehicle_ml.dataset import session_windows
+from vehicle_ml.windows import Window
 
+# The mark kinds of D-133 item 1 (mirrors `vehicle-server` `marks.MARK_KINDS`).
 KNOWN_MARK_KINDS: tuple[str, ...] = (
     "misfire",
     "noise",
@@ -294,33 +295,10 @@ def windows_from_data_dir(
     if not kinds:
         raise ValueError("at least one kind is required")
     store = SessionStore(data_dir)
-    sessions = store.sessions()
     all_windows: list[Window] = []
-    for session_id in [str(sid) for sid in sessions["session_id"]]:
-        frames, _ = _kind_frames(store, session_id, kinds, channels)
-        if not frames:
-            continue
-        base_kind = max(frames, key=lambda kind: (len(frames[kind]), -KINDS.index(kind)))
-        combined = frames[base_kind].copy()
-        used_channels = [
-            str(col) for col in combined.columns if col not in {"session_id", TIME_COLUMN}
-        ]
-        for kind, frame in frames.items():
-            if kind == base_kind:
-                continue
-            extra = [str(col) for col in frame.columns if col not in {"session_id", TIME_COLUMN}]
-            aligned = align_frames(combined, frame, extra, tolerance_ms=max_gap_ms)
-            for col in extra:
-                combined[col] = aligned[col]
-            used_channels.extend(extra)
-        windows, _ = make_windows(
-            combined,
-            used_channels,
-            window_ms=window_ms,
-            stride_ms=stride_ms,
-            max_gap_ms=max_gap_ms,
-        )
-        all_windows.extend(windows)
+    for session_id in [str(sid) for sid in store.sessions()["session_id"]]:
+        cut = session_windows(store, session_id, kinds, channels, window_ms, stride_ms, max_gap_ms)
+        all_windows.extend(cut.windows)
     return all_windows
 
 
