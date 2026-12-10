@@ -97,7 +97,7 @@ def test_evaluate_writes_reports_and_per_fault_metrics(tmp_path: Path) -> None:
     assert result.markdown_path.exists()
     data = json.loads(result.json_path.read_text(encoding="utf-8"))
     assert data["seed"] == 0
-    assert data["defs_version"].startswith("v0.33.0")
+    assert data["defs_version"].startswith("v0.36.0")
     assert data["note"] == SYNTHETIC_NOTE
     assert SYNTHETIC_NOTE in result.markdown_path.read_text(encoding="utf-8")
     assert set(data["thresholds"]) == set(MODEL_NAMES)
