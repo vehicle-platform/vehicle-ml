@@ -348,7 +348,7 @@ be re-scored offline.
 ## Build
 
 ```sh
-git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.33.0
+git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.36.0
 uv sync
 uv run pytest
 uv run ruff check .

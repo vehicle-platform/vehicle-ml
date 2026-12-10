@@ -6,7 +6,7 @@
     "train": [],
     "val": []
   },
-  "defs_version": "v0.33.0",
+  "defs_version": "v0.36.0",
   "faults_present": true,
   "fit_sessions": [
     "phys-00",
