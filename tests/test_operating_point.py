@@ -9,7 +9,7 @@ import pytest
 
 from tests.physics_synthetic import PhysicsSessionSpec, make_physics_data_dir
 from vehicle_ml.data.store import SessionStore
-from vehicle_ml.operating_point import session_operating_points
+from vehicle_ml.operating_point import load_role_frame, session_operating_points
 from vehicle_ml.physics.config import load_roles
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "physics_cl250.toml"
@@ -105,3 +105,24 @@ def test_a_node_reset_leaves_no_operating_point(tmp_path: Path) -> None:
         spec.session_id
     ]
     assert point.value("temperature") is None and point.value("load") is None
+
+
+def test_a_derived_role_may_have_another_name_than_its_signal(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    spec = PhysicsSessionSpec("op-alias", seed=5, duration_ms=20_000)
+    make_physics_data_dir(root, (spec,))
+    config = tmp_path / "alias.toml"
+    config.write_text(
+        CONFIG.read_text(encoding="utf-8").replace(
+            "[roles]", '[roles]\noverall_ratio = "derived.gearbox_ratio_measured"', 1
+        ),
+        encoding="utf-8",
+    )
+    roles = load_roles(config)
+    frame, missing = load_role_frame(SessionStore(root), spec.session_id, roles, 500)
+    assert missing == []
+    assert frame is not None
+    assert frame["overall_ratio"].notna().any()
+    pd.testing.assert_series_equal(
+        frame["overall_ratio"], frame["gearbox_ratio_measured"], check_names=False
+    )
