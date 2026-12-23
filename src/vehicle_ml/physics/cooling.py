@@ -6,7 +6,7 @@ per-session constant. The fit is a linear least-squares problem in
 ``(a, h, h * T_amb)``; no scipy is used.
 
 Only gap-free stretches are used. A stretch is kept when its consecutive samples are at
-most ``max_gap_ms`` apart; a gap is never bridged by interpolation. The model is
+most ``max_gap_ms`` apart, missing (NaN) samples left out; a gap is never bridged. The model is
 refused as "not identifiable" when it has fewer than ``min_samples`` derivative
 samples, when the RPM proxy barely varies (``q`` standard deviation below
 ``min_q_std``), or when the coolant temperature does not move by at least
@@ -49,6 +49,9 @@ def _stretch_indices(times: np.ndarray, max_gap_ms: float) -> list[np.ndarray]:
 def _design(
     times: np.ndarray, temperature: np.ndarray, rpm: np.ndarray, max_gap_ms: float
 ) -> tuple[np.ndarray, np.ndarray, int]:
+    # Drop missing samples first: a run of NaN is a gap in time, never a pair to difference.
+    usable = np.isfinite(times) & np.isfinite(temperature) & np.isfinite(rpm)
+    times, temperature, rpm = times[usable], temperature[usable], rpm[usable]
     rows: list[np.ndarray] = []
     targets: list[float] = []
     stretches = 0
@@ -56,13 +59,6 @@ def _design(
         local_t = times[indices].astype(float)
         local_temp = temperature[indices]
         local_rpm = rpm[indices]
-        usable = np.isfinite(local_t) & np.isfinite(local_temp) & np.isfinite(local_rpm)
-        if not usable.all():
-            local_t = local_t[usable]
-            local_temp = local_temp[usable]
-            local_rpm = local_rpm[usable]
-        if local_t.size < 2:
-            continue
         steps = np.diff(local_t) / 1000.0
         keep = steps > 0
         if not keep.any():
@@ -71,11 +67,11 @@ def _design(
         temperature_mid = (local_temp[:-1] + local_temp[1:]) / 2.0
         rpm_mid = (local_rpm[:-1] + local_rpm[1:]) / 2.0
         q_mid = np.clip(rpm_mid / RPM_PROXY_MAX, 0.0, 1.0)
-        derivative = (local_temp[1:] - local_temp[:-1]) / steps
+        derivative = (local_temp[1:] - local_temp[:-1])[keep] / steps[keep]
         rows.append(
             np.column_stack((q_mid[keep], -temperature_mid[keep], np.ones(np.count_nonzero(keep))))
         )
-        targets.extend(derivative[keep].tolist())
+        targets.extend(derivative.tolist())
     if not rows:
         return np.empty((0, 3)), np.empty(0), stretches
     return np.vstack(rows), np.asarray(targets, dtype=float), stretches
@@ -203,28 +199,8 @@ def fit_cooling_online(
         forgetting=forgetting,
         initial_covariance=initial_covariance,
     )
-    for indices in _stretch_indices(times, max_gap_ms):
-        local_t = times[indices]
-        local_temp = temperature[indices]
-        local_rpm = rpm[indices]
-        usable = np.isfinite(local_t) & np.isfinite(local_temp) & np.isfinite(local_rpm)
-        if not usable.all():
-            local_t = local_t[usable]
-            local_temp = local_temp[usable]
-            local_rpm = local_rpm[usable]
-        if local_t.size < 2:
-            continue
-        steps = np.diff(local_t) / 1000.0
-        keep = steps > 0
-        temperature_mid = (local_temp[:-1] + local_temp[1:]) / 2.0
-        rpm_mid = (local_rpm[:-1] + local_rpm[1:]) / 2.0
-        q_mid = np.clip(rpm_mid / RPM_PROXY_MAX, 0.0, 1.0)
-        derivative = (local_temp[1:] - local_temp[:-1]) / steps
-        for q_value, temp_value, y_value, use in zip(
-            q_mid, temperature_mid, derivative, keep, strict=True
-        ):
-            if use:
-                estimator.update(np.array([q_value, -temp_value, 1.0]), y_value)
+    for row, rate in zip(design, target, strict=True):
+        estimator.update(row, rate)
 
     a, h, h_ambient = (float(value) for value in estimator.theta)
     if not np.isfinite(h) or h <= 1e-9:
