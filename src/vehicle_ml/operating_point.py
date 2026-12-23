@@ -77,9 +77,13 @@ def load_role_frame(
     for role in unavailable:
         frame[role] = np.nan
     if available:
-        aligned = align_frames(frame, wide, available, tolerance_ms=max_gap_ms)
+        # The derived table is keyed by signal name, which may differ from the role name.
+        columns = list(dict.fromkeys(roles.column(role) for role in available))
+        aligned = align_frames(
+            frame[["session_id", "device_time_ms"]], wide, columns, tolerance_ms=max_gap_ms
+        )
         for role in available:
-            frame[role] = aligned[role].to_numpy()
+            frame[role] = aligned[roles.column(role)].to_numpy()
     return frame, missing
 
 
