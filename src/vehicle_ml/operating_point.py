@@ -21,7 +21,7 @@ import pandas as pd
 
 from vehicle_ml.data.store import SessionStore
 from vehicle_ml.physics.config import RoleMap
-from vehicle_ml.windows import align_frames
+from vehicle_ml.windows import align_frames, has_node_reset
 
 
 @dataclass(frozen=True)
@@ -42,9 +42,12 @@ def load_role_frame(
     roles: RoleMap,
     max_gap_ms: float,
 ) -> tuple[pd.DataFrame | None, list[str]]:
-    """Load one session's telemetry/derived roles on its telemetry time base."""
+    """Load one session's telemetry/derived roles on its telemetry time base.
+
+    A session without telemetry, or whose node restarted during the ride, has no such base.
+    """
     telemetry = store.load(session_id, "telemetry")
-    if telemetry is None:
+    if telemetry is None or has_node_reset(telemetry):
         return None, list(roles.roles)
 
     frame = telemetry[["session_id", "device_time_ms"]].copy()
@@ -77,9 +80,13 @@ def load_role_frame(
     for role in unavailable:
         frame[role] = np.nan
     if available:
-        aligned = align_frames(frame, wide, available, tolerance_ms=max_gap_ms)
+        # The derived table is keyed by signal name, which may differ from the role name.
+        columns = list(dict.fromkeys(roles.column(role) for role in available))
+        aligned = align_frames(
+            frame[["session_id", "device_time_ms"]], wide, columns, tolerance_ms=max_gap_ms
+        )
         for role in available:
-            frame[role] = aligned[role].to_numpy()
+            frame[role] = aligned[roles.column(role)].to_numpy()
     return frame, missing
 
 

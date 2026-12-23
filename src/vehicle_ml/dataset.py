@@ -16,7 +16,14 @@ from vehicle_ml.data.store import KINDS, SessionStore
 from vehicle_ml.features import features_frame
 from vehicle_ml.normalize import Standardizer
 from vehicle_ml.split import PARTS, split_sessions
-from vehicle_ml.windows import TIME_COLUMN, DropReport, Window, align_frames, make_windows
+from vehicle_ml.windows import (
+    TIME_COLUMN,
+    DropReport,
+    Window,
+    align_frames,
+    has_node_reset,
+    make_windows,
+)
 
 FRACTIONS: tuple[float, float, float] = (0.7, 0.15, 0.15)
 
@@ -129,6 +136,10 @@ def _wide(
     return frame[[*identity, *columns]], excluded
 
 
+class _NodeReset(Exception):
+    """A raw kind of the session shows a node restart."""
+
+
 def _kind_frames(
     store: SessionStore, session_id: str, kinds: Sequence[str], requested: Sequence[str] | None
 ) -> tuple[dict[str, pd.DataFrame], set[str]]:
@@ -138,6 +149,8 @@ def _kind_frames(
         frame = store.load(session_id, kind)
         if frame is None or frame.empty:
             continue
+        if kind != "derived" and has_node_reset(frame):
+            raise _NodeReset
         wide, skipped = _wide(frame, kind, requested)
         excluded |= skipped
         if len(wide.columns) > (1 if "session_id" in wide.columns else 0) + 1:
@@ -165,8 +178,15 @@ def session_windows(
     stride_ms: int,
     max_gap_ms: int,
 ) -> SessionWindows:
-    """Align the session's kinds onto the base kind and cut fixed windows (no features)."""
-    frames, excluded = _kind_frames(store, session_id, kinds, channels)
+    """Align the session's kinds onto the base kind and cut fixed windows (no features).
+
+    A session whose node restarted during the ride has no common time axis: it gives no
+    window and counts as ``node_reset``.
+    """
+    try:
+        frames, excluded = _kind_frames(store, session_id, kinds, channels)
+    except _NodeReset:
+        return SessionWindows([], DropReport(dropped={"node_reset": 1}))
     if not frames:
         report = DropReport(candidates=0, kept=0, dropped={"no_data": 1})
         return SessionWindows([], report, excluded=excluded)
