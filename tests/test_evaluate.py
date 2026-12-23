@@ -316,15 +316,20 @@ def test_a_session_no_physics_estimator_can_score_is_not_evaluated(tmp_path: Pat
     session_id = next(sid for sid in split["test"] if truths[sid].kind == "fan_failure")
     parquet = root / "sessions" / session_id / "parquet"
     telemetry = pd.read_parquet(parquet / "telemetry.parquet")
-    telemetry["engine_speed_rpm"] = np.nan  # needed by the cooling and charging estimators
+    # Idling in neutral: every channel is recorded, but a constant engine speed identifies
+    # neither the cooling nor the charging model, and gear 0 has no ratio to compare with.
+    telemetry["engine_speed_rpm"] = 1300.0
     telemetry.to_parquet(parquet / "telemetry.parquet", index=False)
     derived = pd.read_parquet(parquet / "derived.parquet")
-    derived["value"] = np.nan  # the gearing estimator has no ratio either
+    derived.loc[derived["signal"] == "gear_estimate", "value"] = 0.0
     derived.to_parquet(parquet / "derived.parquet", index=False)
 
     data = evaluate(root, tmp_path / "out", CONFIG).data
     entry = data["models"]["physics"]["test"]["faults"]["fan_failure"]
     assert (entry["missed"], entry["not_evaluated"]) == (0, entry["sessions"])
+    # the windows exist: the baselines did score this session
+    baseline = data["models"]["baseline_pca"]["test"]["faults"]["fan_failure"]
+    assert baseline["not_evaluated"] == 0
 
 
 def test_sessions_without_imu_are_unscored_but_physics_scores(tmp_path: Path) -> None:
