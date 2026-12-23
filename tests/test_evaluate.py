@@ -309,6 +309,24 @@ def test_attribution_per_modality_and_group_on_the_weak_can_data(tmp_path: Path)
             assert entry["groups"] == {}
 
 
+def test_a_session_no_physics_estimator_can_score_is_not_evaluated(tmp_path: Path) -> None:
+    root, dataset = _dataset(tmp_path)
+    split = build_dataset(root, tmp_path / "probe-out", seed=0).split
+    truths = dataset.truths()
+    session_id = next(sid for sid in split["test"] if truths[sid].kind == "fan_failure")
+    parquet = root / "sessions" / session_id / "parquet"
+    telemetry = pd.read_parquet(parquet / "telemetry.parquet")
+    telemetry["engine_speed_rpm"] = np.nan  # needed by the cooling and charging estimators
+    telemetry.to_parquet(parquet / "telemetry.parquet", index=False)
+    derived = pd.read_parquet(parquet / "derived.parquet")
+    derived["value"] = np.nan  # the gearing estimator has no ratio either
+    derived.to_parquet(parquet / "derived.parquet", index=False)
+
+    data = evaluate(root, tmp_path / "out", CONFIG).data
+    entry = data["models"]["physics"]["test"]["faults"]["fan_failure"]
+    assert (entry["missed"], entry["not_evaluated"]) == (0, entry["sessions"])
+
+
 def test_sessions_without_imu_are_unscored_but_physics_scores(tmp_path: Path) -> None:
     root, _ = _mixed_imu_dataset(tmp_path)
     result = evaluate(root, tmp_path / "out", CONFIG)
