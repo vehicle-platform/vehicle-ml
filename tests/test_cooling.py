@@ -75,6 +75,19 @@ def test_gap_is_never_bridged() -> None:
     assert fit.samples == (first - 1) + (second - 1)
 
 
+@pytest.mark.parametrize("fit_function", [fit_cooling, fit_cooling_online])
+def test_missing_samples_are_a_gap_like_absent_rows(fit_function) -> None:
+    """A coolant dropout leaves NaN rows; the samples around it used to be differenced."""
+    times, temperature, rpm = _simulate()
+    dropout = (times >= 29_000) & (times < 43_000)
+    masked = np.where(dropout, np.nan, temperature)
+    fit = fit_function(times, masked, rpm)
+    absent = fit_function(times[~dropout], temperature[~dropout], rpm[~dropout])
+    assert (fit.samples, fit.stretches) == (absent.samples, 2)
+    assert np.array_equal(fit.residual, absent.residual)
+    assert np.max(np.abs(fit.residual)) < 0.02
+
+
 def test_too_short_data_is_not_identifiable() -> None:
     times, temperature, rpm = _simulate(duration_ms=1_000)
     with pytest.raises(NotIdentifiableError, match="not identifiable"):
