@@ -51,16 +51,15 @@ def test_every_feature_column_has_source_and_modality() -> None:
     )
     frame = features_frame([window])
     metadata = feature_metadata(frame.columns)
-    assert set(frame.attrs["feature_sources"]) == set(metadata)
-    assert set(frame.attrs["feature_modalities"]) == set(metadata)
+    assert frame.attrs == {}  # pandas would copy it deeply on every column access
     for column in frame.columns:
         if column in {"session_id", "start_ms", "end_ms"}:
             continue
         assert column in metadata
         assert metadata[column].source
         assert metadata[column].modality in {"can", "imu", "other"}
-    assert frame.attrs["feature_sources"]["ax_g.mean"] == "sensor.imu_accel_x"
-    assert frame.attrs["feature_modalities"]["engine_speed_rpm.mean"] == "can"
+    assert metadata["ax_g.mean"].source == "sensor.imu_accel_x"
+    assert metadata["engine_speed_rpm.mean"].modality == "can"
 
 
 def test_physics_features_carry_their_estimator_group() -> None:
