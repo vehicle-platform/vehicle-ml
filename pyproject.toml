@@ -35,6 +35,8 @@ extend-exclude = ["external"]
 select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.pytest.ini_options]
+# Each evaluation test writes a 16 MB data set; keep only the folders of failed tests.
+tmp_path_retention_policy = "failed"
 testpaths = ["tests"]
 markers = ["position_vectors: the defs position-rule golden vectors (T22)"]
 
