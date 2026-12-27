@@ -115,8 +115,9 @@ Nyquist frequency given by the defs IMU `sample_period_ms`). Each alarm records:
 The report has one row per model and fault kind: expected modality, detections, alarm
 windows per modality, the modality of the first alarm after onset and whether it equals
 the expected one. A model that does not alarm is reported as a miss. A fault session
-whose windows were all unscored by a baseline is reported as "not evaluated" for that
-baseline, not as a miss.
+whose windows were all unscored by a model is reported as "not evaluated" for that
+model, not as a miss. For the physics model a window is unscored when none of its three
+estimators is identifiable in it.
 
 The PCA ratio is relative to the in-sample healthy-training mean: it is a relative
 attribution, not a calibrated score, and healthy out-of-sample windows can exceed 1 for

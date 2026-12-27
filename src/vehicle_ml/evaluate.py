@@ -1257,7 +1257,8 @@ def evaluate(
             "start_ms": result.features["start_ms"].to_numpy(),
             "end_ms": result.features["end_ms"].to_numpy(),
             "split": result.features["split"].to_numpy(),
-            "physics": physics_scores["physics"].to_numpy(),
+            # No estimator could score the window: unscored like a baseline, not "0, healthy".
+            "physics": physics_scores["physics"].where(physics_scored).to_numpy(),
             "physics_cooling": physics_scores["physics_cooling"].to_numpy(),
             "physics_charging": physics_scores["physics_charging"].to_numpy(),
             "physics_gearing": physics_scores["physics_gearing"].to_numpy(),
