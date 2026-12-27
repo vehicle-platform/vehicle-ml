@@ -159,8 +159,11 @@ def load_marks(path: str | Path) -> list[Mark]:
     text = file_path.read_text(encoding="utf-8")
     if text == "":
         return []
+    # Only "\n" ends a record: a rider note may hold U+2028, U+2029 or U+0085 unescaped, which
+    # are valid inside a JSON string but which str.splitlines() treats as line ends.
+    lines = text.removesuffix("\n").split("\n")
     marks: list[Mark] = []
-    for line_number, line in enumerate(text.splitlines(), start=1):
+    for line_number, line in enumerate(lines, start=1):
         if not line.strip():
             raise MarkFormatError(file_path, line_number, "blank line is not valid JSONL")
         marks.append(_parse_line(line, file_path, line_number))

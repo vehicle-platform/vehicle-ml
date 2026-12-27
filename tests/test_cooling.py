@@ -96,3 +96,15 @@ def test_online_fit_matches_the_batch_fit_without_forgetting() -> None:
     assert online.a == pytest.approx(batch.a, abs=1e-4)
     assert online.h == pytest.approx(batch.h, abs=1e-4)
     assert online.ambient_c == pytest.approx(batch.ambient_c, abs=1e-3)
+
+
+@pytest.mark.parametrize("fit_function", [fit_cooling, fit_cooling_online])
+def test_a_run_of_invalid_samples_is_a_gap_too(fit_function) -> None:
+    times, temperature, rpm = _simulate()
+    invalid = (times >= 10_000) & (times <= 20_000)
+    holed = np.where(invalid, np.nan, temperature)  # the timestamps go on, the values do not
+    fit = fit_function(times, holed, rpm, max_gap_ms=500.0)
+    removed = fit_function(times[~invalid], temperature[~invalid], rpm[~invalid], max_gap_ms=500.0)
+    assert fit.stretches == 2
+    assert fit.samples == removed.samples
+    assert fit.h == pytest.approx(removed.h)

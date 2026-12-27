@@ -49,6 +49,9 @@ def _stretch_indices(times: np.ndarray, max_gap_ms: float) -> list[np.ndarray]:
 def _design(
     times: np.ndarray, temperature: np.ndarray, rpm: np.ndarray, max_gap_ms: float
 ) -> tuple[np.ndarray, np.ndarray, int]:
+    # Invalid samples go first, so the hole they leave is measured like any other gap.
+    usable = np.isfinite(times) & np.isfinite(temperature) & np.isfinite(rpm)
+    times, temperature, rpm = times[usable], temperature[usable], rpm[usable]
     rows: list[np.ndarray] = []
     targets: list[float] = []
     stretches = 0
@@ -56,13 +59,6 @@ def _design(
         local_t = times[indices].astype(float)
         local_temp = temperature[indices]
         local_rpm = rpm[indices]
-        usable = np.isfinite(local_t) & np.isfinite(local_temp) & np.isfinite(local_rpm)
-        if not usable.all():
-            local_t = local_t[usable]
-            local_temp = local_temp[usable]
-            local_rpm = local_rpm[usable]
-        if local_t.size < 2:
-            continue
         steps = np.diff(local_t) / 1000.0
         keep = steps > 0
         if not keep.any():
@@ -203,28 +199,8 @@ def fit_cooling_online(
         forgetting=forgetting,
         initial_covariance=initial_covariance,
     )
-    for indices in _stretch_indices(times, max_gap_ms):
-        local_t = times[indices]
-        local_temp = temperature[indices]
-        local_rpm = rpm[indices]
-        usable = np.isfinite(local_t) & np.isfinite(local_temp) & np.isfinite(local_rpm)
-        if not usable.all():
-            local_t = local_t[usable]
-            local_temp = local_temp[usable]
-            local_rpm = local_rpm[usable]
-        if local_t.size < 2:
-            continue
-        steps = np.diff(local_t) / 1000.0
-        keep = steps > 0
-        temperature_mid = (local_temp[:-1] + local_temp[1:]) / 2.0
-        rpm_mid = (local_rpm[:-1] + local_rpm[1:]) / 2.0
-        q_mid = np.clip(rpm_mid / RPM_PROXY_MAX, 0.0, 1.0)
-        derivative = (local_temp[1:] - local_temp[:-1]) / steps
-        for q_value, temp_value, y_value, use in zip(
-            q_mid, temperature_mid, derivative, keep, strict=True
-        ):
-            if use:
-                estimator.update(np.array([q_value, -temp_value, 1.0]), y_value)
+    for row, value in zip(design, target, strict=True):
+        estimator.update(row, float(value))
 
     a, h, h_ambient = (float(value) for value in estimator.theta)
     if not np.isfinite(h) or h <= 1e-9:

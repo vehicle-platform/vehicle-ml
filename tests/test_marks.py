@@ -327,3 +327,20 @@ def test_windows_from_data_dir_and_cli_with_synthetic_store(
     out = capsys.readouterr().out
     assert "marks: 1 (mapped: 1, matched: 1, unmatched: 0, unmapped: 0)" in out
     assert "vibration: 1 (matched: 1)" in out
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+def test_a_unicode_line_separator_in_a_note_does_not_split_the_record(
+    tmp_path: Path, separator: str
+) -> None:
+    """vehicle-server exports with ensure_ascii=False, so these reach the file unescaped."""
+    record = {
+        "session_id": "ride-1",
+        "mark_id": "m1",
+        "kind": "noise",
+        "note": f"first{separator}second",
+        "device_time_ms": 10,
+    }
+    path = tmp_path / "marks.jsonl"
+    path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert [mark.mark_id for mark in load_marks(path)] == ["m1"]
