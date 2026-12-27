@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 
 TIME_COLUMN = "device_time_ms"
+# A smaller step back than this is not a restart of the node.
+MIN_RESET_STEP_MS = 1000
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,18 @@ class DropReport:
 
     def drop(self, reason: str) -> None:
         self.dropped[reason] = self.dropped.get(reason, 0) + 1
+
+
+def has_node_reset(frame: pd.DataFrame) -> bool:
+    """True when ``device_time_ms`` steps back in a raw frame (rows in receive order).
+
+    The column is the node's uptime: after a restart (or the uint32 wrap) it begins again
+    near zero, so sorting by time would lay the two parts of the ride over each other.
+    """
+    if TIME_COLUMN not in frame.columns:
+        return False
+    times = frame[TIME_COLUMN].dropna().to_numpy(dtype=np.int64)
+    return bool((np.diff(times) < -MIN_RESET_STEP_MS).any())
 
 
 def _nominal_step(times: np.ndarray) -> int:

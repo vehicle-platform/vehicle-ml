@@ -43,7 +43,8 @@ Rules enforced by the code:
   than `--max-gap-ms` or a requested channel misses more than 20% of the expected
   samples; with `--bands`, a window whose sample rate is uneven (>5%) is dropped as
   `rate`. Dropped windows are counted by reason in the dataset card (a session
-  without usable frames counts as `no_data`).
+  without usable frames counts as `no_data`, one whose node restarted during the ride,
+  so that `device_time_ms` steps back, as `node_reset`).
 - The split is a stable hash of `(seed, session_id)`, so adding a session never
   moves an existing one. Rows are never split randomly (CLAUDE.md rule 1).
 - Kinds are aligned on `device_time_ms` by nearest-previous sample within

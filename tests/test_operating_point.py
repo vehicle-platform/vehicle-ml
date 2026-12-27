@@ -91,6 +91,22 @@ def test_missing_role_column_gives_none_not_a_guess(tmp_path: Path) -> None:
     assert point.samples["load"] > 0
 
 
+def test_a_node_reset_leaves_no_operating_point(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    spec = PhysicsSessionSpec("op-reset", seed=5, ambient_c=20.0, load=1.0)
+    make_physics_data_dir(root, (spec,))
+    parquet = root / "sessions" / spec.session_id / "parquet" / "telemetry.parquet"
+    telemetry = pd.read_parquet(parquet)
+    half = int(telemetry["device_time_ms"].iloc[len(telemetry) // 2])
+    telemetry.loc[telemetry["device_time_ms"] >= half, "device_time_ms"] -= half
+    telemetry.to_parquet(parquet, index=False)
+
+    point = session_operating_points(SessionStore(root), [spec.session_id], load_roles(CONFIG))[
+        spec.session_id
+    ]
+    assert point.value("temperature") is None and point.value("load") is None
+
+
 def test_a_derived_role_may_have_another_name_than_its_signal(tmp_path: Path) -> None:
     root = tmp_path / "data"
     spec = PhysicsSessionSpec("op-alias", seed=5, duration_ms=20_000)

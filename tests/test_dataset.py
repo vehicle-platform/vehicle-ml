@@ -15,6 +15,7 @@ from vehicle_ml.cli import main
 from vehicle_ml.data.store import SessionStore
 from vehicle_ml.dataset import _is_metadata, build_dataset, write_dataset
 from vehicle_ml.split import assert_no_leakage
+from vehicle_ml.windows import has_node_reset
 
 
 @pytest.fixture
@@ -192,3 +193,27 @@ def test_uneven_imu_rate_drops_windows_instead_of_aborting(data_dir: Path, tmp_p
     )
     assert result.drops["rate"] >= 1
     assert not result.features.empty
+
+
+def test_a_node_reset_never_mixes_the_two_parts_of_a_ride(data_dir: Path, tmp_path) -> None:
+    path = data_dir / "sessions" / "s1" / "parquet" / "telemetry.parquet"
+    frame = pd.read_parquet(path)
+    half = int(frame["device_time_ms"].iloc[len(frame) // 2])
+    late = frame["device_time_ms"] >= half
+    frame.loc[late, "device_time_ms"] -= half
+    frame.to_parquet(path)
+
+    result = build_dataset(
+        data_dir, tmp_path / "out", ("telemetry", "imu"), None, 2_000, 1_000, 500, seed=0
+    )
+    assert "s1" not in set(result.features["session_id"])
+    assert result.drops["node_reset"] == 1
+
+
+def test_has_node_reset_ignores_gaps_jitter_and_missing_times() -> None:
+    def frame(*times: float | None) -> pd.DataFrame:
+        return pd.DataFrame({"device_time_ms": times})
+
+    assert not has_node_reset(frame(100, 90, None, 60_000, 60_100))
+    assert not has_node_reset(frame())
+    assert has_node_reset(frame(60_000, None, 1_500))
