@@ -255,6 +255,8 @@ def _run_chat_eval_subprocess(
     ]
     if config.only:
         cmd.extend(["--only", config.only])
+    # The out directory is reused between runs: a result left there must not pass for this run's.
+    out_json.unlink(missing_ok=True)
     completed = run_cmd(cmd, check=False)
     if not out_json.is_file():
         rc = getattr(completed, "returncode", "?")

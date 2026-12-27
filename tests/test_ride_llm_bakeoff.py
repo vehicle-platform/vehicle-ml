@@ -430,6 +430,24 @@ def test_run_bakeoff_end_to_end_with_fakes(tmp_path: Path) -> None:
     assert (out_dir / "m1" / "llama-server.log").is_file()
 
 
+def test_failed_chat_eval_never_reuses_the_result_of_an_earlier_run(tmp_path: Path) -> None:
+    out_json = tmp_path / "chat-eval-en.json"
+    out_json.write_text(json.dumps({"scores": {"questions": 10}}), encoding="utf-8")
+    config = runner.BakeoffConfig(
+        models=(),
+        locales=("en",),
+        models_dir=tmp_path,
+        base_url="http://127.0.0.1:8000",
+        token_file=tmp_path / "token.txt",
+    )
+
+    def crash(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1)
+
+    with pytest.raises(RuntimeError, match=r"did not write .*exit code 1"):
+        runner._run_chat_eval_subprocess(("chat-eval",), config, "en", out_json, crash)
+
+
 def test_cli_list_verify_and_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
