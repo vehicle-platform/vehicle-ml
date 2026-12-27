@@ -124,17 +124,7 @@ def features_frame(
         row.update(features)
         rows.append(row)
     frame = pd.DataFrame(rows)
-    metadata = feature_metadata(frame.columns, allow_unknown=allow_unknown)
-    frame.attrs["feature_metadata"] = {
-        column: {
-            "source": entry.source,
-            "modality": entry.modality,
-            "group": entry.group,
-        }
-        for column, entry in metadata.items()
-    }
-    frame.attrs["feature_sources"] = {column: entry.source for column, entry in metadata.items()}
-    frame.attrs["feature_modalities"] = {
-        column: entry.modality for column, entry in metadata.items()
-    }
+    # Refuses a column without a known source. The result is not kept in `frame.attrs`: pandas
+    # copies attrs deeply on every column access, and `feature_metadata` needs only the names.
+    feature_metadata(frame.columns, allow_unknown=allow_unknown)
     return frame
